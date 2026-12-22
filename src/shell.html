@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'">
+<title>UEH Admin Hub</title>
+<link rel="stylesheet" href="shell.css">
+</head>
+<body>
+<nav class="side" aria-label="Ứng dụng">
+  <button class="brand" data-do="home"><img src="icon.png" alt=""><span>Admin Hub</span></button>
+  <input type="search" id="q" placeholder="Tìm ứng dụng" aria-label="Tìm ứng dụng">
+  <div id="list"></div>
+  <small id="ver"></small>
+</nav>
+<header class="top"><div id="tabs" role="tablist" aria-label="Ứng dụng đang mở"></div><div id="tools"></div></header>
+<main>
+  <section id="home">
+    <div class="head"><div><h1>Ứng dụng</h1><p id="sum" role="status"></p></div>
+      <div class="row"><button data-do="check">Kiểm tra lại</button><button class="primary" id="add">Thêm ứng dụng</button></div></div>
+    <div id="cards"></div>
+    <details id="hid"><summary></summary><div></div></details>
+  </section>
+  <section id="fail" hidden><h1></h1><p>Kiểm tra mạng rồi thử lại. Nếu các ứng dụng khác vẫn mở được thì trang web này đang gặp sự cố.</p><p class="muted" id="why"></p><div class="row"><button class="primary" id="retry">Thử lại</button><button id="failweb">Mở bằng trình duyệt</button></div></section>
+  <section id="load" hidden><p class="muted">Đang mở…</p></section>
+</main>
+<dialog id="dlg" aria-labelledby="dh"><form id="form">
+  <h2 id="dh"></h2>
+  <label>Tên<input name="name" required maxlength="80"></label>
+  <label>Địa chỉ web<input name="url" required placeholder="https://…"></label>
+  <label>Mô tả (không bắt buộc)<input name="desc" maxlength="200"></label>
+  <label>Link GitHub (không bắt buộc)<input name="repo" placeholder="https://github.com/…"></label>
+  <p class="err" id="err" role="alert"></p>
+  <div class="row end"><button type="button" id="cancel">Hủy</button><button class="primary">Lưu</button></div>
+</form></dialog>
+<script src="shell.js"></script>
+</body>
+</html>

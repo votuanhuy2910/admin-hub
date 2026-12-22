@@ -1,0 +1,8 @@
+[
+  { "id": "thong-bao", "name": "Kho thông báo", "desc": "Lưu file thông báo, tiêu đề và link website, fanpage", "url": "https://note-ueh.vercel.app/", "repo": "https://github.com/votuanhuy2910/kho-thong-bao" },
+  { "id": "lich-truc", "name": "Lịch trực fanpage", "desc": "Xếp lịch trực theo tháng cho cộng tác viên", "url": "https://lichtruc-ctv.vercel.app/", "repo": "https://github.com/votuanhuy2910/lichtruc-ctv" },
+  { "id": "nganh-nghe", "name": "Khám phá ngành nghề", "desc": "Tra cứu và so sánh chương trình đào tạo", "url": "https://tvtsueh.vercel.app/", "repo": "https://github.com/votuanhuy2910/tvts" },
+  { "id": "knowledge-chat", "name": "UEH Knowledge Chat", "desc": "Hỏi đáp dựa trên tài liệu nội bộ", "url": "https://ai-tvts-ueh.vercel.app/", "repo": "https://github.com/votuanhuy2910/ueh-knowledge-chat-vercel" },
+  { "id": "quy-trinh", "name": "Quy trình làm việc", "desc": "Các bước xử lý công việc, có hình minh họa", "url": "https://workflow-ueh.vercel.app/", "repo": "https://github.com/votuanhuy2910/workflow" },
+  { "id": "van-phong-pham", "name": "Văn phòng phẩm", "desc": "Quản lý văn phòng phẩm tuyển sinh", "url": "https://ueh-vpp-app.web.app/", "repo": "https://github.com/votuanhuy2910/vpp-app" }
+]

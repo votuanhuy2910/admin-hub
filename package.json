@@ -1,0 +1,38 @@
+{
+  "name": "ueh-admin-hub",
+  "productName": "UEH Admin Hub",
+  "version": "1.0.0",
+  "description": "Mở và quản lý các ứng dụng nhỏ trong một cửa sổ",
+  "author": "UEH",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win --x64 --publish never"
+  },
+  "build": {
+    "appId": "vn.edu.ueh.adminhub",
+    "files": [
+      "src/**/*"
+    ],
+    "electronLanguages": [
+      "vi",
+      "en-US"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "UEH-Admin-Hub-Setup-${version}.${ext}"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}
