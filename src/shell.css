@@ -31,11 +31,11 @@ h1,h2,h3,p{margin:0}
 .tab:hover .x{color:var(--ink)}
 #tools{display:flex;gap:6px;flex:none}#tools button{min-height:34px;font-size:14px;padding:0 10px}
 main{overflow:auto}
-#home,#fail,#load{padding:26px 30px;max-width:1240px}
+#home,#fail,#load{padding:26px 30px}
 .head{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:20px}
 h1{font-size:24px;line-height:1.25}
 #sum{color:var(--muted)}#sum.bad{color:var(--bad);font-weight:600}
-#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
+#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(max(290px,(100% - 28px)/3),1fr));gap:14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;display:grid;gap:10px;align-content:space-between}
 .card h2{font-size:17px}.card p{color:var(--muted);font-size:14px}
 .st{font-size:13px;display:flex;align-items:center;gap:6px;color:var(--muted)}.st.down{color:var(--bad);font-weight:600}
