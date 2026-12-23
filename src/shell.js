@@ -33,6 +33,7 @@ function render() {
     ...(pinned.length ? [el('h3', { textContent: 'Đã ghim' }), ...pinned.map(sideItem), ...(rest.length ? [el('h3', { textContent: 'Khác' })] : [])] : []),
     ...rest.map(sideItem), ...(hit.length ? [] : [el('h3', { textContent: 'Không tìm thấy ứng dụng' })]));
   $('ver').textContent = 'Phiên bản ' + S.version;
+  $('upd').hidden = !S.update; $('upd').textContent = `Cập nhật lên ${S.update}`; $('upd').title = 'Hub sẽ đóng, cài bản mới rồi tự mở lại';
 
   const name = id => S.apps.find(a => a.id === id)?.name || '';
   $('tabs').replaceChildren(...S.tabs.map(t => {

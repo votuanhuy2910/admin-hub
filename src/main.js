@@ -1,11 +1,13 @@
 // Cửa sổ chính: phần khung (danh sách, tab) là shell.html; mỗi ứng dụng là một WebContentsView riêng.
 const { app, BrowserWindow, WebContentsView, Menu, dialog, ipcMain, net, session, shell } = require('electron');
+const { autoUpdater } = require('electron-updater');
 const fs = require('fs');
 const path = require('path');
 const DEFAULT_APPS = require('./apps.json');
 
 const SIDE = 248, TOP = 48;
 let win, config, active = null, quitting = false;
+let update = '', installing = false; // update: phiên bản mới đã tải xong, chờ cài
 const views = new Map(); // id -> { view, state: 'loading' | 'ready' | 'error', error }
 const status = {};       // id -> 'ok' | 'down' | 'checking'
 
@@ -33,7 +35,7 @@ const find = id => config.apps.find(a => a.id === id);
 function push() {
   if (!win || win.isDestroyed()) return;
   win.webContents.send('state', {
-    version: app.getVersion(), apps: config.apps, active, status,
+    version: app.getVersion(), apps: config.apps, active, status, update,
     tabs: [...views].map(([id, v]) => ({ id, state: v.state, error: v.error })),
   });
 }
@@ -92,19 +94,22 @@ function openApp(id) {
       type: 'warning', buttons: ['Ở lại', 'Vẫn rời đi'], defaultId: 0, cancelId: 0, noLink: true,
       title: a.name, message: a.name + ' còn thay đổi chưa lưu xong.', detail: 'Rời đi lúc này có thể mất thay đổi vừa rồi.',
     });
-    if (r === 1) e.preventDefault(); else quitting = false;
+    if (r === 1) e.preventDefault(); else quitting = installing = false;
   });
   wc.on('destroyed', () => {
     views.delete(id);
     if (win.isDestroyed()) return;
     win.contentView.removeChildView(view);
-    if (quitting) { if (!views.size) win.destroy(); return; }
+    if (quitting) { if (!views.size) finish(); return; }
     if (active === id) show([...views.keys()].pop() || null); else push();
   });
   win.contentView.addChildView(view);
   wc.loadURL(a.url).catch(() => { /* đã xử lý ở did-fail-load */ });
   show(id);
 }
+// Mọi tab đã đóng: cài bản mới rồi mở lại Hub, hoặc thoát hẳn.
+function finish() { if (installing) autoUpdater.quitAndInstall(true, true); else win.destroy(); }
+function closeAll() { quitting = true; for (const id of [...views.keys()]) closeApp(id); }
 const closeApp = id => views.get(id)?.view.webContents.close({ waitForBeforeUnload: true });
 function reload(id) {
   const v = views.get(id);
@@ -127,6 +132,15 @@ async function check(id) {
 }
 const checkAll = () => Promise.all(config.apps.filter(a => !a.hidden).map(a => check(a.id)));
 
+/* ---------- tự cập nhật từ GitHub Releases ----------
+   Chỉ kiểm tra lúc mở Hub. Tải ngầm; cài khi bấm nút cập nhật, hoặc tự cài khi đóng Hub. */
+function watchUpdates() {
+  if (!app.isPackaged) return;
+  autoUpdater.on('update-downloaded', i => { update = i.version; push(); });
+  autoUpdater.on('error', e => console.error('update', e.message));
+  autoUpdater.checkForUpdates().catch(() => { /* mất mạng: lần mở sau thử lại */ });
+}
+
 /* ---------- lệnh từ giao diện ---------- */
 const text = (v, n) => String(v ?? '').trim().slice(0, n);
 const actions = {
@@ -138,6 +152,7 @@ const actions = {
   browser: id => { const a = find(id); if (a) external(a.url); },
   code: id => { const a = find(id); if (a?.repo) external(a.repo); },
   check: () => { checkAll(); },
+  update: () => { if (!update) return; installing = true; if (views.size) closeAll(); else finish(); },
   pin: id => { const a = find(id); if (a) { a.pinned = !a.pinned; saveConfig(); push(); } },
   hide: id => { const a = find(id); if (a) { a.hidden = !a.hidden; if (a.hidden) closeApp(id); saveConfig(); push(); } },
   save: d => {
@@ -218,12 +233,12 @@ else {
     win.on('resize', layout);
     win.on('close', e => {
       config.bounds = win.getNormalBounds(); config.maximized = win.isMaximized(); saveConfig();
-      if (!views.size) return;
+      if (!views.size || installing) return;
       // Đóng từng tab trước để ứng dụng kịp báo nếu còn thay đổi chưa lưu.
-      e.preventDefault(); quitting = true;
-      for (const id of [...views.keys()]) closeApp(id);
+      e.preventDefault(); closeAll();
     });
     win.loadFile(path.join(__dirname, 'shell.html'));
+    watchUpdates();
     checkAll();
     setInterval(checkAll, 10 * 60 * 1000);
   });
