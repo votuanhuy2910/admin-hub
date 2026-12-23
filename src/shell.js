@@ -41,7 +41,9 @@ function render() {
     ...rest.map(a => sideItem(a)), ...(hit.length ? [] : [el('h3', { textContent: 'Không tìm thấy ứng dụng' })]));
   sideItem({ id: 'about', name: 'About' }, $('about'));
   $('ver').textContent = 'Phiên bản ' + S.version;
-  $('upd').hidden = !S.update; $('upd').textContent = `Cập nhật lên ${S.update}`; $('upd').title = 'Hub sẽ đóng, cài bản mới rồi tự mở lại';
+  $('upd').hidden = !S.update && !S.downloading; $('upd').disabled = !S.update;
+  $('upd').textContent = S.update ? `Cập nhật lên ${S.update}` : S.downloading;
+  $('upd').title = 'Hub sẽ đóng, cài bản mới rồi tự mở lại';
 
   const time = S.sync.at ? new Date(S.sync.at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '';
   const syncText = !S.sync.on ? 'Bật đồng bộ' : SYNC[S.sync.state] || 'Đã đồng bộ ' + time;

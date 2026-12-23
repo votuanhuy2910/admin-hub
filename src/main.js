@@ -6,11 +6,12 @@ const path = require('path');
 const { clean, merge, same, firstBase, goodUrl } = require('./merge.js');
 const DEFAULT_APPS = clean(require('./apps.json'));
 // Mục cố định ở cột trái: không nằm trong danh sách ứng dụng nên không có ô, không ẩn, không đồng bộ.
-const ABOUT = { id: 'about', name: 'About', url: 'https://portfolio-votuanhuy2910.vercel.app/', repo: 'https://github.com/votuanhuy2910/portfolio' };
+const ABOUT = { id: 'about', name: 'About', url: 'https://portfolio-vth.vercel.app/', repo: 'https://github.com/votuanhuy2910/portfolio' };
 
 const SIDE = 248, TOP = 48;
 let win, config, active = null, quitting = false;
 let update = '', installing = false; // update: phiên bản mới đã tải xong, chờ cài
+let downloading = ''; // chữ hiện ở cột trái trong lúc tải bản mới
 const views = new Map(); // id -> { view, state: 'loading' | 'ready' | 'error', error }
 const status = {};       // id -> 'ok' | 'down' | 'checking'
 
@@ -20,7 +21,7 @@ function loadConfig() {
   try {
     const c = JSON.parse(fs.readFileSync(file(), 'utf8'));
     if (!Array.isArray(c.apps)) throw new Error('apps');
-    return { bounds: c.bounds, maximized: !!c.maximized, sync: c.sync?.url && c.sync.secret ? c.sync : null, apps: clean(c.apps) };
+    return { bounds: c.bounds, maximized: !!c.maximized, tried: c.tried, sync: c.sync?.url && c.sync.secret ? c.sync : null, apps: clean(c.apps) };
   } catch (e) {
     if (e.code !== 'ENOENT') { try { fs.copyFileSync(file(), file() + '.loi-' + Date.now()); } catch { /* giữ mặc định */ } }
     return { sync: null, apps: structuredClone(DEFAULT_APPS) };
@@ -37,7 +38,7 @@ const find = id => id === ABOUT.id ? ABOUT : config.apps.find(a => a.id === id);
 function push() {
   if (!win || win.isDestroyed()) return;
   win.webContents.send('state', {
-    version: app.getVersion(), apps: config.apps, active, status, update,
+    version: app.getVersion(), apps: config.apps, active, status, update, downloading,
     sync: { on: !!config.sync, url: config.sync?.url || '', state: syncState, at: syncAt },
     tabs: [...views].map(([id, v]) => ({ id, name: (find(id) || v.app).name, state: v.state, error: v.error })),
   });
@@ -210,11 +211,26 @@ function sync() {
 function changed() { saveConfig(); push(); sync(); }
 
 /* ---------- tự cập nhật từ GitHub Releases ----------
-   Chỉ kiểm tra lúc mở Hub. Tải ngầm; cài khi bấm nút cập nhật, hoặc tự cài khi đóng Hub. */
+   Chỉ kiểm tra lúc mở Hub. Tải ngầm; nếu bạn chưa mở ứng dụng nào thì tự cài rồi mở lại Hub.
+   Đang dùng dở thì hiện nút cập nhật, và tự cài khi đóng Hub. */
 function watchUpdates() {
   if (!app.isPackaged) return;
-  autoUpdater.on('update-downloaded', i => { update = i.version; push(); });
-  autoUpdater.on('error', e => console.error('update', e.message));
+  autoUpdater.on('update-available', i => { downloading = `Đang tải bản ${i.version}…`; push(); });
+  autoUpdater.on('update-downloaded', async i => {
+    update = i.version; downloading = ''; push();
+    // Mỗi phiên bản chỉ tự cài một lần: nếu cài hỏng thì còn nút bấm, không lặp mở/đóng mãi.
+    if (config.tried === update) return;
+    const typing = await win.webContents.executeJavaScript("!!document.querySelector('dialog[open]') || !!document.getElementById('q').value").catch(() => true);
+    if (typing || views.size || installing || quitting || win.isDestroyed()) return;
+    config.tried = update; saveConfig();
+    installing = true; finish();
+  });
+  autoUpdater.on('error', e => {
+    console.error('update', e.message);
+    downloading = '';
+    if (installing && !win.isDestroyed()) { installing = quitting = false; win.show(); }
+    push();
+  });
   autoUpdater.checkForUpdates().catch(() => { /* mất mạng: lần mở sau thử lại */ });
 }
 

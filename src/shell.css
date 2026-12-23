@@ -23,6 +23,7 @@ h1,h2,h3,p{margin:0}
 .side #upd{background:var(--acc);color:var(--onacc);font-weight:600;justify-content:center}
 .side #syn{font-size:13px;min-height:34px}#syn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #sdlg{width:520px}
+.side #upd:disabled{background:none;color:inherit;font-weight:400;font-size:13px;cursor:default}
 .side small{opacity:.65;padding:0 10px}
 .dot{width:8px;height:8px;border-radius:50%;flex:none;background:#9fb3b6}.dot.ok{background:#4cc38a}.dot.down{background:#ff7a6b}
 .top{display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--card);border-bottom:1px solid var(--line)}
