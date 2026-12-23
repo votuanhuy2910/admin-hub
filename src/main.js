@@ -5,6 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const { clean, merge, same, firstBase, goodUrl } = require('./merge.js');
 const DEFAULT_APPS = clean(require('./apps.json'));
+// Mục cố định ở cột trái: không nằm trong danh sách ứng dụng nên không có ô, không ẩn, không đồng bộ.
+const ABOUT = { id: 'about', name: 'About', url: 'https://portfolio-votuanhuy2910.vercel.app/', repo: 'https://github.com/votuanhuy2910/portfolio' };
 
 const SIDE = 248, TOP = 48;
 let win, config, active = null, quitting = false;
@@ -29,7 +31,7 @@ function saveConfig() {
   fs.writeFileSync(tmp, JSON.stringify(config, null, 2));
   fs.renameSync(tmp, file());
 }
-const find = id => config.apps.find(a => a.id === id);
+const find = id => id === ABOUT.id ? ABOUT : config.apps.find(a => a.id === id);
 
 /* ---------- gửi trạng thái ra giao diện ---------- */
 function push() {
@@ -136,7 +138,7 @@ async function check(id) {
   } catch { status[id] = 'down'; }
   push();
 }
-const checkAll = () => Promise.all(config.apps.filter(a => !a.hidden).map(a => check(a.id)));
+const checkAll = () => Promise.all([...config.apps.filter(a => !a.hidden), ABOUT].map(a => check(a.id)));
 
 /* ---------- đồng bộ danh sách ứng dụng ----------
    config.sync = { url, secret, base }: secret là mật khẩu đã mã hóa bằng tài khoản Windows, base là bản ở lần đồng bộ trước. */

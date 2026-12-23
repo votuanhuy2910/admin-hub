@@ -14,10 +14,10 @@ const SYNC_ERR = {
 let S = null, editing = null;
 
 const matches = a => { const q = norm($('q').value.trim()); return !q || norm(a.name + ' ' + (a.desc || '')).includes(q); };
-const sideItem = a => {
-  const b = el('button', { onclick: () => act('open', a.id), className: S.active === a.id ? 'on' : '', title: a.desc || a.name },
-    el('i', { className: 'dot ' + (S.status[a.id] || '') }), el('span', { textContent: a.name }));
-  if (S.active === a.id) b.setAttribute('aria-current', 'page');
+const sideItem = (a, b = el('button')) => {
+  Object.assign(b, { onclick: () => act('open', a.id), className: S.active === a.id ? 'on' : '', title: a.desc || a.name });
+  b.replaceChildren(el('i', { className: 'dot ' + (S.status[a.id] || '') }), el('span', { textContent: a.name }));
+  if (S.active === a.id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   return b;
 };
 function card(a) {
@@ -37,8 +37,9 @@ function render() {
   const shown = S.apps.filter(a => !a.hidden), hit = shown.filter(matches);
   const pinned = hit.filter(a => a.pinned), rest = hit.filter(a => !a.pinned);
   $('list').replaceChildren(
-    ...(pinned.length ? [el('h3', { textContent: 'Đã ghim' }), ...pinned.map(sideItem), ...(rest.length ? [el('h3', { textContent: 'Khác' })] : [])] : []),
-    ...rest.map(sideItem), ...(hit.length ? [] : [el('h3', { textContent: 'Không tìm thấy ứng dụng' })]));
+    ...(pinned.length ? [el('h3', { textContent: 'Đã ghim' }), ...pinned.map(a => sideItem(a)), ...(rest.length ? [el('h3', { textContent: 'Khác' })] : [])] : []),
+    ...rest.map(a => sideItem(a)), ...(hit.length ? [] : [el('h3', { textContent: 'Không tìm thấy ứng dụng' })]));
+  sideItem({ id: 'about', name: 'About' }, $('about'));
   $('ver').textContent = 'Phiên bản ' + S.version;
   $('upd').hidden = !S.update; $('upd').textContent = `Cập nhật lên ${S.update}`; $('upd').title = 'Hub sẽ đóng, cài bản mới rồi tự mở lại';
 

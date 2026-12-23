@@ -35,4 +35,6 @@ git push --follow-tags
 ```
 GitHub Actions tự đóng gói và đăng lên Releases. Nếu đăng bằng tay, phải tải lên đủ 3 file trong `dist/`: file `.exe`, file `.exe.blockmap` và `latest.yml`.
 
+Mục **About** ở cột trái là cố định, địa chỉ nằm ở `ABOUT` trong `src/main.js`.
+
 Danh sách ban đầu nằm ở `src/apps.json`; danh sách bạn đã chỉnh nằm ở `%APPDATA%\UEH Admin Hub\hub.json`.
