@@ -8,6 +8,17 @@ Tải `UEH-Admin-Hub-Setup-<phiên bản>.exe` ở mục **Releases** rồi ch�
 ## Cập nhật
 Mỗi lần mở, Hub kiểm tra mục Releases, tự tải bản mới và cài khi bạn đóng Hub, hoặc ngay khi bấm nút **Cập nhật**. Repo phải để công khai.
 
+## Đồng bộ danh sách giữa các máy
+Danh sách ứng dụng, ghim và ẩn được lưu trên Neon qua `sync/api/apps.js`. Cài một lần trên Vercel:
+1. **Add New → Project**, chọn repo `admin-hub`. Ở **Root Directory** chọn thư mục `sync`, rồi **Deploy**.
+2. **Storage**: nối cơ sở dữ liệu Neon (dùng chung với Lịch trực được, vì mỗi bên có bảng riêng). Vercel tự thêm `DATABASE_URL`.
+3. **Settings → Environment Variables**: thêm `APP_PASSWORD`, nên dài và khó đoán.
+4. **Deployments → Redeploy**.
+
+Ở mỗi máy, bấm **Bật đồng bộ** cuối cột trái, nhập địa chỉ `https://<tên dự án>.vercel.app` và mật khẩu. Mật khẩu được mã hóa bằng tài khoản Windows của máy đó.
+
+Hub đồng bộ khi mở, khi quay lại cửa sổ, khi bạn đổi danh sách và mỗi 10 phút. Mất mạng thì dùng danh sách lần trước và gửi thay đổi sau. Đăng nhập trong từng ứng dụng không được đồng bộ.
+
 ## Phím tắt
 F5 tải lại · Ctrl+W đóng tab · Ctrl+Tab chuyển tab · Ctrl+H trang chính · Ctrl + / Ctrl - / Ctrl 0 cỡ chữ
 

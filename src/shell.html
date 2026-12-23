@@ -12,6 +12,7 @@
   <input type="search" id="q" placeholder="Tìm ứng dụng" aria-label="Tìm ứng dụng">
   <div id="list"></div>
   <button id="upd" data-do="update" hidden></button>
+  <button id="syn"></button>
   <small id="ver"></small>
 </nav>
 <header class="top"><div id="tabs" role="tablist" aria-label="Ứng dụng đang mở"></div><div id="tools"></div></header>
@@ -33,6 +34,14 @@
   <label>Link GitHub (không bắt buộc)<input name="repo" placeholder="https://github.com/…"></label>
   <p class="err" id="err" role="alert"></p>
   <div class="row end"><button type="button" id="cancel">Hủy</button><button class="primary">Lưu</button></div>
+</form></dialog>
+<dialog id="sdlg" aria-labelledby="sh"><form id="sform">
+  <h2 id="sh">Đồng bộ giữa các máy</h2>
+  <p class="muted" id="sinfo"></p>
+  <label>Địa chỉ máy chủ đồng bộ<input name="url" required placeholder="https://….vercel.app"></label>
+  <label>Mật khẩu đồng bộ<input name="password" type="password" required autocomplete="off"></label>
+  <p class="err" id="serr" role="alert"></p>
+  <div class="row end"><button type="button" id="soff">Tắt đồng bộ</button><button type="button" id="snow">Đồng bộ ngay</button><button type="button" id="scancel">Đóng</button><button class="primary" id="sgo">Kết nối</button></div>
 </form></dialog>
 <script src="shell.js"></script>
 </body>

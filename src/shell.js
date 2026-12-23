@@ -4,6 +4,13 @@ const act = (name, arg) => hub.do(name, arg);
 const btn = (text, name, id, cls = '') => el('button', { textContent: text, className: cls, onclick: () => act(name, id) });
 const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
 const STATUS = { ok: 'Đang hoạt động', down: 'Không truy cập được', checking: 'Đang kiểm tra…' };
+const SYNC = { busy: 'Đang đồng bộ…', offline: 'Chưa đồng bộ được, sẽ thử lại', password: 'Đồng bộ: sai mật khẩu', setup: 'Máy chủ đồng bộ chưa cài xong', address: 'Đồng bộ: sai địa chỉ' };
+const SYNC_ERR = {
+  url: 'Địa chỉ phải bắt đầu bằng https://', password: 'Mật khẩu chưa đúng. Đây là APP_PASSWORD bạn đặt trên Vercel.',
+  setup: 'Máy chủ chưa cài xong: cần nối Neon và đặt APP_PASSWORD trên Vercel, rồi Redeploy.',
+  address: 'Địa chỉ này không phải máy chủ đồng bộ của Hub.', offline: 'Không kết nối được. Kiểm tra mạng và địa chỉ rồi thử lại.',
+  store: 'Máy này không cất được mật khẩu an toàn nên chưa bật được đồng bộ.',
+};
 let S = null, editing = null;
 
 const matches = a => { const q = norm($('q').value.trim()); return !q || norm(a.name + ' ' + (a.desc || '')).includes(q); };
@@ -35,7 +42,14 @@ function render() {
   $('ver').textContent = 'Phiên bản ' + S.version;
   $('upd').hidden = !S.update; $('upd').textContent = `Cập nhật lên ${S.update}`; $('upd').title = 'Hub sẽ đóng, cài bản mới rồi tự mở lại';
 
-  const name = id => S.apps.find(a => a.id === id)?.name || '';
+  const time = S.sync.at ? new Date(S.sync.at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '';
+  const syncText = !S.sync.on ? 'Bật đồng bộ' : SYNC[S.sync.state] || 'Đã đồng bộ ' + time;
+  $('syn').replaceChildren(el('i', { className: 'dot ' + (!S.sync.on || S.sync.state === 'busy' ? '' : S.sync.state === 'ok' ? 'ok' : 'down') }), el('span', { textContent: syncText }));
+  $('syn').title = syncText;
+  $('sinfo').textContent = S.sync.on ? syncText + '. Danh sách ứng dụng, ghim và ẩn giống nhau ở mọi máy đã kết nối.' : 'Danh sách ứng dụng, ghim và ẩn sẽ giống nhau ở mọi máy. Mỗi máy nhập một lần.';
+  $('soff').hidden = $('snow').hidden = !S.sync.on;
+
+  const name = id => S.tabs.find(t => t.id === id)?.name || '';
   $('tabs').replaceChildren(...S.tabs.map(t => {
     const b = el('button', { onclick: () => act('open', t.id), title: name(t.id) }, el('span', { textContent: name(t.id) }));
     b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', t.id === S.active);
@@ -70,6 +84,23 @@ $('form').onsubmit = async e => {
   if (!/^[a-z]+:\/\//i.test(d.url.trim())) d.url = 'https://' + d.url.trim();
   const err = await act('save', d);
   $('err').textContent = err || ''; if (!err) $('dlg').close();
+};
+$('syn').onclick = () => {
+  $('serr').textContent = ''; $('sform').elements.url.value = S.sync.url; $('sform').elements.password.value = '';
+  $('sgo').textContent = S.sync.on ? 'Kết nối lại' : 'Kết nối'; $('sdlg').showModal();
+};
+$('scancel').onclick = () => $('sdlg').close();
+$('snow').onclick = () => act('syncNow');
+$('soff').onclick = () => { act('syncOff'); $('sdlg').close(); };
+$('sform').onsubmit = async e => {
+  e.preventDefault();
+  const d = Object.fromEntries(new FormData(e.target));
+  if (!/^[a-z]+:\/\//i.test(d.url.trim())) d.url = 'https://' + d.url.trim();
+  $('sgo').disabled = true; $('serr').textContent = '';
+  const err = await act('syncOn', d);
+  $('sgo').disabled = false;
+  $('serr').textContent = err ? SYNC_ERR[err] || SYNC_ERR.offline : '';
+  if (!err) { e.target.elements.password.value = ''; $('sdlg').close(); }
 };
 $('retry').onclick = () => act('reload', S.active);
 $('failweb').onclick = () => act('browser', S.active);

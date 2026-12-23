@@ -1,9 +1,10 @@
 // Cửa sổ chính: phần khung (danh sách, tab) là shell.html; mỗi ứng dụng là một WebContentsView riêng.
-const { app, BrowserWindow, WebContentsView, Menu, dialog, ipcMain, net, session, shell } = require('electron');
+const { app, BrowserWindow, WebContentsView, Menu, dialog, ipcMain, net, safeStorage, session, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const fs = require('fs');
 const path = require('path');
-const DEFAULT_APPS = require('./apps.json');
+const { clean, merge, same, firstBase, goodUrl } = require('./merge.js');
+const DEFAULT_APPS = clean(require('./apps.json'));
 
 const SIDE = 248, TOP = 48;
 let win, config, active = null, quitting = false;
@@ -13,15 +14,14 @@ const status = {};       // id -> 'ok' | 'down' | 'checking'
 
 /* ---------- cấu hình ---------- */
 const file = () => path.join(app.getPath('userData'), 'hub.json');
-const goodUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' || x.protocol === 'http:' ? x.href : null; } catch { return null; } };
 function loadConfig() {
   try {
     const c = JSON.parse(fs.readFileSync(file(), 'utf8'));
     if (!Array.isArray(c.apps)) throw new Error('apps');
-    return { bounds: c.bounds, maximized: !!c.maximized, apps: c.apps.filter(a => a && a.id && a.name && goodUrl(a.url)) };
+    return { bounds: c.bounds, maximized: !!c.maximized, sync: c.sync?.url && c.sync.secret ? c.sync : null, apps: clean(c.apps) };
   } catch (e) {
     if (e.code !== 'ENOENT') { try { fs.copyFileSync(file(), file() + '.loi-' + Date.now()); } catch { /* giữ mặc định */ } }
-    return { apps: structuredClone(DEFAULT_APPS) };
+    return { sync: null, apps: structuredClone(DEFAULT_APPS) };
   }
 }
 function saveConfig() {
@@ -36,7 +36,8 @@ function push() {
   if (!win || win.isDestroyed()) return;
   win.webContents.send('state', {
     version: app.getVersion(), apps: config.apps, active, status, update,
-    tabs: [...views].map(([id, v]) => ({ id, state: v.state, error: v.error })),
+    sync: { on: !!config.sync, url: config.sync?.url || '', state: syncState, at: syncAt },
+    tabs: [...views].map(([id, v]) => ({ id, name: (find(id) || v.app).name, state: v.state, error: v.error })),
   });
 }
 function layout() {
@@ -80,7 +81,7 @@ function openApp(id) {
   if (!a) return;
   if (views.has(id)) return show(id);
   const view = new WebContentsView({ webPreferences });
-  const wc = view.webContents, v = { view, state: 'loading', error: '' };
+  const wc = view.webContents, v = { view, app: a, state: 'loading', error: '' };
   views.set(id, v);
   view.setBackgroundColor('#ffffff');
   guard(wc, a.url);
@@ -108,13 +109,18 @@ function openApp(id) {
   show(id);
 }
 // Mọi tab đã đóng: cài bản mới rồi mở lại Hub, hoặc thoát hẳn.
-function finish() { if (installing) autoUpdater.quitAndInstall(true, true); else win.destroy(); }
+// Vừa đổi danh sách rồi đóng ngay thì chờ gửi xong, tối đa 4 giây; chưa kịp thì lần mở sau gửi tiếp.
+async function finish() {
+  if (syncJob) { win.hide(); await Promise.race([syncJob, new Promise(r => setTimeout(r, 4000))]); }
+  if (win.isDestroyed()) return;
+  if (installing) autoUpdater.quitAndInstall(true, true); else win.destroy();
+}
 function closeAll() { quitting = true; for (const id of [...views.keys()]) closeApp(id); }
 const closeApp = id => views.get(id)?.view.webContents.close({ waitForBeforeUnload: true });
 function reload(id) {
   const v = views.get(id);
   if (!v) return;
-  if (v.state === 'error') { v.state = 'loading'; v.view.webContents.loadURL(find(id).url).catch(() => {}); layout(); push(); }
+  if (v.state === 'error') { v.state = 'loading'; v.view.webContents.loadURL((find(id) || v.app).url).catch(() => {}); layout(); push(); }
   else v.view.webContents.reloadIgnoringCache();
 }
 
@@ -131,6 +137,75 @@ async function check(id) {
   push();
 }
 const checkAll = () => Promise.all(config.apps.filter(a => !a.hidden).map(a => check(a.id)));
+
+/* ---------- đồng bộ danh sách ứng dụng ----------
+   config.sync = { url, secret, base }: secret là mật khẩu đã mã hóa bằng tài khoản Windows, base là bản ở lần đồng bộ trước. */
+let syncState = '', syncAt = 0, syncJob = null, syncAgain = false; // syncState: '' | busy | ok | offline | password | setup | address
+class SyncError extends Error {}
+async function callSync(url, password, body) {
+  let r, d;
+  try {
+    r = await net.fetch(url + '/api/apps', {
+      method: body ? 'PUT' : 'GET', cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(20000),
+      headers: { 'x-app-password': encodeURIComponent(password), ...(body && { 'content-type': 'application/json' }) },
+      body: body && JSON.stringify(body),
+    });
+  } catch { throw new SyncError('offline'); }
+  try { d = await r.json(); } catch { d = null; }
+  if (r.status === 401 && d?.error === 'password') throw new SyncError('password');
+  if (r.status === 503 && d?.error === 'setup') throw new SyncError('setup');
+  if ((r.ok || r.status === 409) && Number.isInteger(d?.version)) return { ...d, conflict: r.status === 409 };
+  throw new SyncError(r.status >= 500 ? 'offline' : 'address');
+}
+function applyApps(next) {
+  const old = config.apps;
+  config.apps = next;
+  for (const o of old) { // ứng dụng bị bỏ hoặc đổi địa chỉ ở máy khác: đóng tab cũ (vẫn hỏi nếu còn thay đổi chưa lưu)
+    const n = find(o.id);
+    if (!n) delete status[o.id];
+    if (!n || n.url !== o.url) closeApp(o.id);
+  }
+  for (const n of next) if (!n.hidden && old.find(o => o.id === n.id)?.url !== n.url) check(n.id);
+}
+async function syncOnce(s) {
+  let password;
+  try { password = safeStorage.decryptString(Buffer.from(s.secret, 'base64')); } catch { throw new SyncError('password'); }
+  let got = await callSync(s.url, password);
+  for (let i = 0; i < 5; i++) {
+    if (config.sync !== s) return; // vừa tắt hoặc đổi địa chỉ
+    const remote = clean(got.apps), local = clean(config.apps);
+    // got.apps = null: chưa máy nào gửi danh sách, máy này gửi trước.
+    const next = got.apps ? merge(s.base || firstBase(local, remote, DEFAULT_APPS), local, remote) : local;
+    if (got.apps) s.base = remote;
+    if (!same(next, config.apps)) applyApps(next);
+    saveConfig();
+    if (got.apps && same(next, remote)) return;
+    const sent = structuredClone(next);
+    got = await callSync(s.url, password, { version: got.version, apps: sent });
+    if (!got.conflict) { if (config.sync === s) { s.base = sent; saveConfig(); } return; }
+  }
+  throw new SyncError('offline');
+}
+function sync() {
+  if (!config.sync) return Promise.resolve();
+  if (syncJob) { syncAgain = true; return syncJob; }
+  syncJob = (async () => {
+    do {
+      syncAgain = false;
+      const s = config.sync;
+      if (!s) break;
+      syncState = 'busy'; push();
+      try { await syncOnce(s); syncState = 'ok'; syncAt = Date.now(); }
+      catch (e) { if (!(e instanceof SyncError)) console.error('sync', e); syncState = e instanceof SyncError ? e.message : 'offline'; }
+    } while (syncAgain);
+    syncJob = null;
+    if (!config.sync) syncState = '';
+    push();
+  })();
+  return syncJob;
+}
+// Mọi thay đổi danh sách ở máy này: lưu, vẽ lại, gửi đi.
+function changed() { saveConfig(); push(); sync(); }
 
 /* ---------- tự cập nhật từ GitHub Releases ----------
    Chỉ kiểm tra lúc mở Hub. Tải ngầm; cài khi bấm nút cập nhật, hoặc tự cài khi đóng Hub. */
@@ -153,8 +228,8 @@ const actions = {
   code: id => { const a = find(id); if (a?.repo) external(a.repo); },
   check: () => { checkAll(); },
   update: () => { if (!update) return; installing = true; if (views.size) closeAll(); else finish(); },
-  pin: id => { const a = find(id); if (a) { a.pinned = !a.pinned; saveConfig(); push(); } },
-  hide: id => { const a = find(id); if (a) { a.hidden = !a.hidden; if (a.hidden) closeApp(id); saveConfig(); push(); } },
+  pin: id => { const a = find(id); if (a) { a.pinned = !a.pinned; changed(); } },
+  hide: id => { const a = find(id); if (a) { a.hidden = !a.hidden; if (a.hidden) closeApp(id); changed(); } },
   save: d => {
     const url = goodUrl(text(d?.url, 2000)), name = text(d?.name, 80);
     const repo = text(d?.repo, 2000);
@@ -163,10 +238,10 @@ const actions = {
     if (repo && !goodUrl(repo)) return 'Link mã nguồn không đúng.';
     let a = d.id && find(d.id);
     if (d.id && !a) return 'Ứng dụng này không còn trong danh sách.';
-    if (!a) { a = { id: 'app-' + Date.now().toString(36) }; config.apps.push(a); }
+    if (!a) { a = { id: 'app-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), pinned: false, hidden: false }; config.apps.push(a); }
     const moved = a.url && a.url !== url;
     Object.assign(a, { name, url, repo, desc: text(d.desc, 200) });
-    saveConfig(); push(); check(a.id);
+    changed(); check(a.id);
     if (moved) closeApp(a.id);
     return '';
   },
@@ -175,10 +250,25 @@ const actions = {
     if (!a) return;
     const r = dialog.showMessageBoxSync(win, {
       type: 'question', buttons: ['Hủy', 'Bỏ khỏi Hub'], defaultId: 0, cancelId: 0, noLink: true, title: 'Bỏ ứng dụng',
-      message: `Bỏ “${a.name}” khỏi Hub?`, detail: 'Trang web và dữ liệu của ứng dụng vẫn còn nguyên. Bạn có thể thêm lại bằng link.',
+      message: `Bỏ “${a.name}” khỏi Hub?`, detail: (config.sync ? 'Các máy khác đang đồng bộ cũng sẽ bỏ ứng dụng này. ' : '') + 'Trang web và dữ liệu của ứng dụng vẫn còn nguyên. Bạn có thể thêm lại bằng link.',
     });
     if (r !== 1) return;
-    closeApp(id); config.apps = config.apps.filter(x => x.id !== id); delete status[id]; saveConfig(); push();
+    closeApp(id); config.apps = config.apps.filter(x => x.id !== id); delete status[id]; changed();
+  },
+  syncNow: () => { sync(); },
+  syncOff: () => { config.sync = null; syncState = ''; saveConfig(); push(); },
+  // Trả về '' khi nối được, hoặc mã lỗi để giao diện giải thích.
+  syncOn: async d => {
+    const u = goodUrl(text(d?.url, 500)), password = String(d?.password ?? '').slice(0, 200);
+    const x = u && new URL(u);
+    if (!x || (x.protocol !== 'https:' && x.hostname !== '127.0.0.1')) return 'url';
+    if (!password) return 'password';
+    if (!safeStorage.isEncryptionAvailable()) return 'store';
+    try { await callSync(x.origin, password); } catch (e) { return e.message; }
+    const secret = safeStorage.encryptString(password).toString('base64');
+    config.sync = { url: x.origin, secret, base: config.sync?.url === x.origin ? config.sync.base : null };
+    saveConfig(); await sync();
+    return syncState === 'ok' ? '' : syncState;
   },
 };
 ipcMain.handle('do', (e, name, arg) => {
@@ -231,16 +321,17 @@ else {
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', e => e.preventDefault());
     win.on('resize', layout);
+    win.on('focus', () => { if (Date.now() - syncAt > 60000) sync(); });
     win.on('close', e => {
       config.bounds = win.getNormalBounds(); config.maximized = win.isMaximized(); saveConfig();
-      if (!views.size || installing) return;
+      if (installing || (!views.size && !syncJob)) return;
       // Đóng từng tab trước để ứng dụng kịp báo nếu còn thay đổi chưa lưu.
-      e.preventDefault(); closeAll();
+      e.preventDefault(); if (views.size) closeAll(); else finish();
     });
     win.loadFile(path.join(__dirname, 'shell.html'));
     watchUpdates();
-    checkAll();
-    setInterval(checkAll, 10 * 60 * 1000);
+    checkAll(); sync();
+    setInterval(() => { checkAll(); sync(); }, 10 * 60 * 1000);
   });
   app.on('window-all-closed', () => app.quit());
 }

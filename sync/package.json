@@ -1,0 +1,13 @@
+{
+  "name": "admin-hub-sync",
+  "version": "1.0.0",
+  "description": "Danh sách ứng dụng dùng chung cho UEH Admin Hub, lưu trên Neon",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
