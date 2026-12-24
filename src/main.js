@@ -21,10 +21,11 @@ function loadConfig() {
   try {
     const c = JSON.parse(fs.readFileSync(file(), 'utf8'));
     if (!Array.isArray(c.apps)) throw new Error('apps');
-    return { bounds: c.bounds, maximized: !!c.maximized, tried: c.tried, sync: c.sync?.url && c.sync.secret ? c.sync : null, apps: clean(c.apps) };
+    return { bounds: c.bounds, maximized: !!c.maximized, tried: c.tried, gate: !!c.gate,
+      sync: c.sync?.url && c.sync.secret ? { ...c.sync, user: c.sync.user || OWNER } : null, apps: clean(c.apps) };
   } catch (e) {
     if (e.code !== 'ENOENT') { try { fs.copyFileSync(file(), file() + '.loi-' + Date.now()); } catch { /* giữ mặc định */ } }
-    return { sync: null, apps: structuredClone(DEFAULT_APPS) };
+    return { sync: null, gate: true, apps: [] };
   }
 }
 function saveConfig() {
@@ -39,7 +40,7 @@ function push() {
   if (!win || win.isDestroyed()) return;
   win.webContents.send('state', {
     version: app.getVersion(), apps: config.apps, active, status, update, downloading,
-    sync: { on: !!config.sync, url: config.sync?.url || '', state: syncState, at: syncAt },
+    sync: { on: !!config.sync, url: config.sync?.url || SYNC_URL, state: syncState, at: syncAt, user: config.sync?.user }, gate: gated(), admin: !gated() && !isUser(),
     tabs: [...views].map(([id, v]) => ({ id, name: (find(id) || v.app).name, state: v.state, error: v.error })),
   });
 }
@@ -61,18 +62,24 @@ function show(id) {
 /* ---------- tab ứng dụng ---------- */
 const external = u => { if (/^(https?|mailto|tel):/i.test(u)) shell.openExternal(u); };
 const sameOrigin = (a, b) => { try { return new URL(a).origin === new URL(b).origin; } catch { return false; } };
-const webPreferences = { partition: 'persist:apps', sandbox: true, contextIsolation: true, nodeIntegration: false, plugins: true };
+const webPreferences = () => ({ partition: partition(), sandbox: true, contextIsolation: true, nodeIntegration: false, plugins: true });
 
-function guard(wc, home) {
+// Trang web chỉ được chép vào bộ nhớ tạm và xem toàn màn hình; không camera, vị trí, thông báo.
+const ALLOW = new Set(['clipboard-sanitized-write', 'fullscreen']);
+function limit(s) {
+  s.setPermissionRequestHandler((wc, p, cb) => cb(ALLOW.has(p)));
+  s.setPermissionCheckHandler((wc, p) => ALLOW.has(p));
+}
+function guard(wc, home, prefs) {
   // Trang cùng ứng dụng hoặc file xem trước thì mở cửa sổ con để giữ đăng nhập; còn lại ra trình duyệt.
   wc.setWindowOpenHandler(({ url }) => {
     if (url === 'about:blank' || url.startsWith('blob:') || sameOrigin(url, home)) {
-      return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, icon: path.join(__dirname, 'icon.png'), webPreferences } };
+      return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, icon: path.join(__dirname, 'icon.png'), webPreferences: prefs } };
     }
     external(url);
     return { action: 'deny' };
   });
-  wc.on('did-create-window', w => guard(w.webContents, home));
+  wc.on('did-create-window', w => guard(w.webContents, home, prefs));
   wc.on('will-navigate', e => {
     if (sameOrigin(e.url, home) || e.url.startsWith('blob:')) return;
     e.preventDefault(); external(e.url);
@@ -81,13 +88,15 @@ function guard(wc, home) {
 
 function openApp(id) {
   const a = find(id);
-  if (!a) return;
+  if (!a || gated()) return;
   if (views.has(id)) return show(id);
-  const view = new WebContentsView({ webPreferences });
+  const prefs = webPreferences();
+  limit(session.fromPartition(prefs.partition));
+  const view = new WebContentsView({ webPreferences: prefs });
   const wc = view.webContents, v = { view, app: a, state: 'loading', error: '' };
   views.set(id, v);
   view.setBackgroundColor('#ffffff');
-  guard(wc, a.url);
+  guard(wc, a.url, prefs);
   const set = (state, error = '') => { v.state = state; v.error = error; layout(); push(); };
   wc.on('did-start-loading', () => { if (v.state !== 'loading') set('loading'); });
   wc.on('did-stop-loading', () => { if (v.state === 'loading') set('ready'); });
@@ -98,12 +107,13 @@ function openApp(id) {
       type: 'warning', buttons: ['Ở lại', 'Vẫn rời đi'], defaultId: 0, cancelId: 0, noLink: true,
       title: a.name, message: a.name + ' còn thay đổi chưa lưu xong.', detail: 'Rời đi lúc này có thể mất thay đổi vừa rồi.',
     });
-    if (r === 1) e.preventDefault(); else quitting = installing = false;
+    if (r === 1) e.preventDefault(); else { quitting = installing = false; tabsDone?.(false); }
   });
   wc.on('destroyed', () => {
     views.delete(id);
     if (win.isDestroyed()) return;
     win.contentView.removeChildView(view);
+    if (!views.size) tabsDone?.(true);
     if (quitting) { if (!views.size) finish(); return; }
     if (active === id) show([...views.keys()].pop() || null); else push();
   });
@@ -141,24 +151,45 @@ async function check(id) {
 }
 const checkAll = () => Promise.all([...config.apps.filter(a => !a.hidden), ABOUT].map(a => check(a.id)));
 
-/* ---------- đồng bộ danh sách ứng dụng ----------
-   config.sync = { url, secret, base }: secret là mật khẩu đã mã hóa bằng tài khoản Windows, base là bản ở lần đồng bộ trước. */
-let syncState = '', syncAt = 0, syncJob = null, syncAgain = false; // syncState: '' | busy | ok | offline | password | setup | address
+/* ---------- đăng nhập và đồng bộ ----------
+   config.sync = { url, secret, token, user, base, pins }
+     secret: mật khẩu của chủ Hub, hoặc mã phiên (token = true) của tài khoản; đã mã hóa bằng tài khoản Windows
+     user:   { username, name, role, owner }; role 'user' chỉ xem được ứng dụng được giao, ghim lưu riêng ở pins
+     base:   danh sách ở lần đồng bộ trước (chỉ admin)
+   config.gate = true: phải đăng nhập mới dùng được Hub. Máy đã dùng từ trước 1.3 mà chưa bật đồng bộ thì không bị chặn. */
+const SYNC_URL = 'https://admin-hub-sync.vercel.app';
+const OWNER = { username: '', name: 'Chủ Hub', role: 'admin', owner: true };
+let syncState = '', syncAt = 0, syncJob = null, syncAgain = false; // syncState: '' | busy | ok | mã lỗi
 class SyncError extends Error {}
-async function callSync(url, password, body) {
+const CODES = new Set(['password', 'setup', 'login', 'locked', 'inactive', 'session', 'forbidden', 'exists', 'gone', 'self', 'username', 'weak']);
+const isUser = () => config.sync?.user.role === 'user';
+const gated = () => !config.sync && !!config.gate;
+// Mỗi tài khoản có kho đăng nhập web riêng, để người dùng chung máy không mở được phiên của nhau.
+const partition = () => 'persist:apps' + (config.sync?.user.username ? '-' + config.sync.user.username : '');
+
+const owner = password => ({ 'x-app-password': encodeURIComponent(password) });
+function credentials(s) {
+  try {
+    const v = safeStorage.decryptString(Buffer.from(s.secret, 'base64'));
+    return s.token ? { authorization: 'Bearer ' + v } : owner(v);
+  } catch { throw new SyncError(s.token ? 'session' : 'password'); }
+}
+async function call(url, headers, path, method = 'GET', body) {
   let r, d;
   try {
-    r = await net.fetch(url + '/api/apps', {
-      method: body ? 'PUT' : 'GET', cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(20000),
-      headers: { 'x-app-password': encodeURIComponent(password), ...(body && { 'content-type': 'application/json' }) },
-      body: body && JSON.stringify(body),
+    r = await net.fetch(url + '/api/' + path, {
+      method, cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(20000),
+      headers: { ...headers, ...(body && { 'content-type': 'application/json' }) }, body: body && JSON.stringify(body),
     });
   } catch { throw new SyncError('offline'); }
   try { d = await r.json(); } catch { d = null; }
-  if (r.status === 401 && d?.error === 'password') throw new SyncError('password');
-  if (r.status === 503 && d?.error === 'setup') throw new SyncError('setup');
-  if ((r.ok || r.status === 409) && Number.isInteger(d?.version)) return { ...d, conflict: r.status === 409 };
-  throw new SyncError(r.status >= 500 ? 'offline' : 'address');
+  if (d && (r.ok || d.error === 'conflict')) return d;
+  throw new SyncError(CODES.has(d?.error) ? d.error : r.status >= 500 ? 'offline' : 'address');
+}
+async function callApps(s, headers, body) {
+  const d = await call(s.url, headers, 'apps', body ? 'PUT' : 'GET', body);
+  if (!Number.isInteger(d.version)) throw new SyncError('address');
+  return d;
 }
 function applyApps(next) {
   const old = config.apps;
@@ -171,21 +202,32 @@ function applyApps(next) {
   for (const n of next) if (!n.hidden && old.find(o => o.id === n.id)?.url !== n.url) check(n.id);
 }
 async function syncOnce(s) {
-  let password;
-  try { password = safeStorage.decryptString(Buffer.from(s.secret, 'base64')); } catch { throw new SyncError('password'); }
-  let got = await callSync(s.url, password);
+  const headers = credentials(s);
+  let got = await callApps(s, headers);
   for (let i = 0; i < 5; i++) {
-    if (config.sync !== s) return; // vừa tắt hoặc đổi địa chỉ
-    const remote = clean(got.apps), local = clean(config.apps);
-    // got.apps = null: chưa máy nào gửi danh sách, máy này gửi trước.
-    const next = got.apps ? merge(s.base || firstBase(local, remote, DEFAULT_APPS), local, remote) : local;
+    if (config.sync !== s) return; // vừa đăng xuất hoặc đổi tài khoản
+    const remote = clean(got.apps), me = got.me || OWNER, was = s.user.role;
+    s.user = me;
+    if (me.role === 'user') { // chỉ nhận danh sách được giao, không gửi gì lên
+      s.base = null; s.pins ||= [];
+      const next = remote.map(a => ({ ...a, pinned: s.pins.includes(a.id) }));
+      if (!same(next, config.apps)) applyApps(next);
+      return saveConfig();
+    }
+    let next;
+    if (was === 'user') next = structuredClone(remote); // vừa được nâng lên admin: bản đang có chỉ là một phần
+    else {
+      const local = clean(config.apps);
+      // got.apps = null: chưa máy nào gửi danh sách, máy này gửi trước.
+      next = got.apps ? merge(s.base || firstBase(local, remote, DEFAULT_APPS), local, remote) : local.length ? local : structuredClone(DEFAULT_APPS);
+    }
     if (got.apps) s.base = remote;
     if (!same(next, config.apps)) applyApps(next);
     saveConfig();
     if (got.apps && same(next, remote)) return;
     const sent = structuredClone(next);
-    got = await callSync(s.url, password, { version: got.version, apps: sent });
-    if (!got.conflict) { if (config.sync === s) { s.base = sent; saveConfig(); } return; }
+    got = await callApps(s, headers, { version: got.version, apps: sent });
+    if (got.error !== 'conflict') { if (config.sync === s) { s.base = sent; saveConfig(); } return; }
   }
   throw new SyncError('offline');
 }
@@ -199,13 +241,66 @@ function sync() {
       if (!s) break;
       syncState = 'busy'; push();
       try { await syncOnce(s); syncState = 'ok'; syncAt = Date.now(); }
-      catch (e) { if (!(e instanceof SyncError)) console.error('sync', e); syncState = e instanceof SyncError ? e.message : 'offline'; }
+      catch (e) {
+        if (!(e instanceof SyncError)) console.error('sync', e);
+        syncState = e instanceof SyncError ? e.message : 'offline';
+        // Phiên hết hạn, tài khoản bị khóa hoặc xóa: về màn hình đăng nhập.
+        if (syncState === 'session' && config.sync === s) { closeTabs(); signedOut(); syncState = 'session'; break; }
+      }
     } while (syncAgain);
     syncJob = null;
-    if (!config.sync) syncState = '';
+    if (!config.sync && syncState !== 'session') syncState = '';
     push();
   })();
   return syncJob;
+}
+function signedOut() {
+  config.sync = null; config.gate = true; config.apps = [];
+  for (const k of Object.keys(status)) if (k !== ABOUT.id) delete status[k];
+  syncState = ''; saveConfig(); push();
+}
+// Đóng hết tab; trả về false nếu người dùng chọn ở lại vì còn thay đổi chưa lưu.
+let tabsDone = null;
+function closeTabs() {
+  if (!views.size) return Promise.resolve(true);
+  return new Promise(done => { tabsDone = ok => { tabsDone = null; done(ok); }; for (const id of [...views.keys()]) closeApp(id); });
+}
+async function signIn(d) {
+  const u = goodUrl(text(d?.url, 500) || SYNC_URL), x = u && new URL(u);
+  const username = text(d?.username, 80).toLowerCase(), password = String(d?.password ?? '').slice(0, 200);
+  if (!x || (x.protocol !== 'https:' && x.hostname !== '127.0.0.1')) return 'url';
+  if (!password) return username ? 'login' : 'password';
+  if (!safeStorage.isEncryptionAvailable()) return 'store';
+  const url = x.origin;
+  let secret = password, user = OWNER;
+  try {
+    if (username) ({ token: secret, user } = await call(url, {}, 'login', 'POST', { username, password }));
+    else await callApps({ url }, owner(password));
+  } catch (e) { return e.message; }
+  const old = config.sync, again = old?.url === url && old.user.username === user.username;
+  if (username && !again && !await closeTabs()) return 'tabs'; // đổi tài khoản thì đổi kho đăng nhập web
+  config.sync = { url, secret: safeStorage.encryptString(secret).toString('base64'), token: !!username, user, base: again ? old.base : null, pins: again ? old.pins : [] };
+  config.gate = true;
+  saveConfig(); await sync();
+  return syncState === 'ok' ? '' : syncState;
+}
+async function signOut() {
+  const s = config.sync;
+  if (!s) return;
+  if (!isUser()) await sync();
+  const lost = !isUser() && syncState !== 'ok';
+  const r = dialog.showMessageBoxSync(win, {
+    type: lost ? 'warning' : 'question', buttons: ['Hủy', 'Đăng xuất'], defaultId: 0, cancelId: 0, noLink: true, title: 'Đăng xuất',
+    message: 'Đăng xuất khỏi Hub?', detail: (lost ? 'Danh sách chưa gửi được lên máy chủ. Thay đổi gần đây ở máy này sẽ mất. ' : '') + 'Lần sau bạn cần đăng nhập lại để dùng Hub trên máy này.',
+  });
+  if (r !== 1 || !await closeTabs() || config.sync !== s) return;
+  if (s.token) try { call(s.url, credentials(s), 'login', 'DELETE').catch(() => {}); } catch { /* không giải mã được thì bỏ qua */ }
+  signedOut();
+}
+// Gọi API quản lý người dùng; trả về { error } hoặc kết quả.
+async function manage(path, method, body) {
+  if (!config.sync || isUser()) return { error: 'forbidden' };
+  try { return await call(config.sync.url, credentials(config.sync), path, method, body); } catch (e) { return { error: e.message }; }
 }
 // Mọi thay đổi danh sách ở máy này: lưu, vẽ lại, gửi đi.
 function changed() { saveConfig(); push(); sync(); }
@@ -236,6 +331,7 @@ function watchUpdates() {
 
 /* ---------- lệnh từ giao diện ---------- */
 const text = (v, n) => String(v ?? '').trim().slice(0, n);
+const ADMIN_ONLY = new Set(['hide', 'save', 'remove', 'code', 'users', 'saveUser', 'removeUser']);
 const actions = {
   ready: () => push(),
   open: id => openApp(id),
@@ -246,7 +342,11 @@ const actions = {
   code: id => { const a = find(id); if (a?.repo) external(a.repo); },
   check: () => { checkAll(); },
   update: () => { if (!update) return; installing = true; if (views.size) closeAll(); else finish(); },
-  pin: id => { const a = find(id); if (a) { a.pinned = !a.pinned; changed(); } },
+  pin: id => {
+    const a = find(id), s = config.sync;
+    if (a && isUser()) { a.pinned = !a.pinned; s.pins = config.apps.filter(x => x.pinned).map(x => x.id); saveConfig(); push(); return; }
+    if (a) { a.pinned = !a.pinned; changed(); }
+  },
   hide: id => { const a = find(id); if (a) { a.hidden = !a.hidden; if (a.hidden) closeApp(id); changed(); } },
   save: d => {
     const url = goodUrl(text(d?.url, 2000)), name = text(d?.name, 80);
@@ -274,23 +374,30 @@ const actions = {
     closeApp(id); config.apps = config.apps.filter(x => x.id !== id); delete status[id]; changed();
   },
   syncNow: () => { sync(); },
-  syncOff: () => { config.sync = null; syncState = ''; saveConfig(); push(); },
-  // Trả về '' khi nối được, hoặc mã lỗi để giao diện giải thích.
-  syncOn: async d => {
-    const u = goodUrl(text(d?.url, 500)), password = String(d?.password ?? '').slice(0, 200);
-    const x = u && new URL(u);
-    if (!x || (x.protocol !== 'https:' && x.hostname !== '127.0.0.1')) return 'url';
-    if (!password) return 'password';
-    if (!safeStorage.isEncryptionAvailable()) return 'store';
-    try { await callSync(x.origin, password); } catch (e) { return e.message; }
-    const secret = safeStorage.encryptString(password).toString('base64');
-    config.sync = { url: x.origin, secret, base: config.sync?.url === x.origin ? config.sync.base : null };
-    saveConfig(); await sync();
-    return syncState === 'ok' ? '' : syncState;
+  signOut: () => signOut(),
+  // Trả về '' khi được, hoặc mã lỗi để giao diện giải thích.
+  signIn: d => signIn(d),
+  changePassword: async d => {
+    const s = config.sync;
+    if (!s?.token) return 'login';
+    try { await call(s.url, credentials(s), 'login', 'PUT', { password: String(d?.password ?? ''), next: String(d?.next ?? '') }); return ''; } catch (e) { return e.message; }
+  },
+  users: () => manage('users'),
+  saveUser: async d => {
+    const r = await manage('users', d.create ? 'POST' : 'PUT', { username: text(d.username, 80), name: text(d.name, 80), role: d.role, apps: d.apps, active: d.active, password: d.password || undefined });
+    return r.error || '';
+  },
+  removeUser: async d => {
+    const r = dialog.showMessageBoxSync(win, {
+      type: 'question', buttons: ['Hủy', 'Xóa tài khoản'], defaultId: 0, cancelId: 0, noLink: true, title: 'Xóa tài khoản',
+      message: `Xóa tài khoản “${text(d?.username, 80)}”?`, detail: 'Người này sẽ bị đăng xuất khỏi Hub ở mọi máy trong tối đa 10 phút.',
+    });
+    return r === 1 ? (await manage('users?username=' + encodeURIComponent(d.username), 'DELETE')).error || '' : 'cancel';
   },
 };
 ipcMain.handle('do', (e, name, arg) => {
   if (e.sender !== win?.webContents || !Object.hasOwn(actions, name)) return;
+  if (ADMIN_ONLY.has(name) && (gated() || isUser())) return 'Tài khoản này không có quyền làm việc đó.';
   return actions[name](arg);
 });
 
@@ -320,12 +427,7 @@ else {
   app.whenReady().then(() => {
     app.setAppUserModelId('vn.edu.ueh.adminhub');
     config = loadConfig();
-    // Trang web chỉ được chép vào bộ nhớ tạm và xem toàn màn hình; không camera, vị trí, thông báo.
-    const allow = new Set(['clipboard-sanitized-write', 'fullscreen']);
-    for (const s of [session.defaultSession, session.fromPartition('persist:apps')]) {
-      s.setPermissionRequestHandler((wc, p, cb) => cb(allow.has(p)));
-      s.setPermissionCheckHandler((wc, p) => allow.has(p));
-    }
+    limit(session.defaultSession);
     const b = config.bounds || {};
     win = new BrowserWindow({
       width: b.width || 1360, height: b.height || 860, minWidth: 900, minHeight: 560,

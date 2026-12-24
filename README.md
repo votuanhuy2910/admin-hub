@@ -15,9 +15,17 @@ Danh sách ứng dụng, ghim và ẩn được lưu trên Neon qua `sync/api/ap
 3. **Settings → Environment Variables**: thêm `APP_PASSWORD`, nên dài và khó đoán.
 4. **Deployments → Redeploy**.
 
-Ở mỗi máy, bấm **Bật đồng bộ** cuối cột trái, nhập địa chỉ `https://<tên dự án>.vercel.app` và mật khẩu. Mật khẩu được mã hóa bằng tài khoản Windows của máy đó.
+Ở mỗi máy, bấm **Đăng nhập**. Chủ Hub để trống tên đăng nhập và nhập `APP_PASSWORD`. Mật khẩu được mã hóa bằng tài khoản Windows của máy đó.
 
 Hub đồng bộ khi mở, khi quay lại cửa sổ, khi bạn đổi danh sách và mỗi 10 phút. Mất mạng thì dùng danh sách lần trước và gửi thay đổi sau. Đăng nhập trong từng ứng dụng không được đồng bộ.
+
+## Phân quyền
+- **Chủ Hub** (`APP_PASSWORD`) và **Quản trị**: thấy tất cả, sửa danh sách, quản lý tài khoản ở nút **Người dùng**.
+- **Người dùng**: chỉ thấy ứng dụng được giao, ghim cho riêng mình, không sửa được danh sách.
+
+Quyền ở đây chỉ quyết định ứng dụng nào hiện trong Hub. Ai biết link vẫn mở được bằng trình duyệt, nên mỗi ứng dụng phải tự có đăng nhập.
+
+Mỗi tài khoản có kho đăng nhập web riêng trên máy. Khóa, xóa tài khoản hoặc đổi quyền có hiệu lực ở lần đồng bộ kế tiếp, tối đa 10 phút. Không đưa `APP_PASSWORD` cho người dùng.
 
 ## Phím tắt
 F5 tải lại · Ctrl+W đóng tab · Ctrl+Tab chuyển tab · Ctrl+H trang chính · Ctrl + / Ctrl - / Ctrl 0 cỡ chữ

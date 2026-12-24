@@ -1,0 +1,85 @@
+// Phần dùng chung của các API: kết nối Neon, tạo bảng, mật khẩu, nhận diện người gọi.
+// Biến môi trường: DATABASE_URL (Vercel tự thêm khi nối Neon), APP_PASSWORD (bắt buộc, là chìa khóa của chủ Hub).
+import { neon } from '@neondatabase/serverless';
+import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+
+const scrypt = promisify(scryptCb);
+const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+export const sql = url ? neon(url) : null;
+
+let ready = null;
+const init = () => ready ??= (async () => {
+  await sql`CREATE TABLE IF NOT EXISTS admin_hub_apps (
+    id int PRIMARY KEY, version int NOT NULL, data text NOT NULL, updated timestamptz NOT NULL DEFAULT now())`;
+  await sql`CREATE TABLE IF NOT EXISTS admin_hub_users (
+    username text PRIMARY KEY, name text NOT NULL, role text NOT NULL, apps text NOT NULL DEFAULT '[]', pass text NOT NULL,
+    active boolean NOT NULL DEFAULT true, fails int NOT NULL DEFAULT 0, locked_until timestamptz, created timestamptz NOT NULL DEFAULT now())`;
+  await sql`CREATE TABLE IF NOT EXISTS admin_hub_sessions (
+    token text PRIMARY KEY, username text NOT NULL REFERENCES admin_hub_users(username) ON DELETE CASCADE, expires timestamptz NOT NULL)`;
+})().catch(e => { ready = null; throw e; });
+
+const sha = s => createHash('sha256').update(s);
+export const tokenHash = t => sha(t).digest('hex');
+export async function hashPassword(p) {
+  const salt = randomBytes(16);
+  return salt.toString('hex') + ':' + (await scrypt(p, salt, 32)).toString('hex');
+}
+export async function checkPassword(p, stored) {
+  const [salt, key] = stored.split(':');
+  return timingSafeEqual(await scrypt(p, Buffer.from(salt, 'hex'), 32), Buffer.from(key, 'hex'));
+}
+export const goodPassword = p => typeof p === 'string' && p.length >= 8 && p.length <= 200;
+export async function newSession(username) {
+  const token = randomBytes(32).toString('base64url');
+  await sql`DELETE FROM admin_hub_sessions WHERE expires < now()`;
+  await sql`INSERT INTO admin_hub_sessions (token, username, expires) VALUES (${tokenHash(token)}, ${username}, now() + interval '90 days')`;
+  return token;
+}
+
+// Lỗi trả về cho Hub: { error: code }.
+export class Fail extends Error { constructor(status, code) { super(code); this.status = status; } }
+
+// Người gọi: chủ Hub (header x-app-password) hoặc tài khoản đã đăng nhập (Authorization: Bearer).
+export async function whoami(req) {
+  const given = req.headers['x-app-password'];
+  if (given) {
+    let p = '';
+    try { p = decodeURIComponent(String(given)); } catch { /* sai định dạng = sai mật khẩu */ }
+    if (!timingSafeEqual(sha(p).digest(), sha(process.env.APP_PASSWORD).digest())) throw new Fail(401, 'password');
+    return { username: '', name: 'Chủ Hub', role: 'admin', owner: true };
+  }
+  const token = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];
+  if (!token) throw new Fail(401, 'password');
+  const h = tokenHash(token);
+  const [u] = await sql`SELECT u.username, u.name, u.role, u.apps, s.expires < now() + interval '60 days' AS renew
+    FROM admin_hub_sessions s JOIN admin_hub_users u ON u.username = s.username
+    WHERE s.token = ${h} AND s.expires > now() AND u.active`;
+  if (!u) throw new Fail(401, 'session');
+  if (u.renew) await sql`UPDATE admin_hub_sessions SET expires = now() + interval '90 days' WHERE token = ${h}`;
+  return { username: u.username, name: u.name, role: u.role, apps: JSON.parse(u.apps), token: h };
+}
+export async function admin(req) {
+  const me = await whoami(req);
+  if (me.role !== 'admin') throw new Fail(403, 'forbidden');
+  return me;
+}
+export const publicUser = u => ({ username: u.username, name: u.name, role: u.role, owner: !!u.owner });
+
+// methods = { GET: async req => kết quả JSON, ... }. Trả về [status, json] khi cần mã khác 200.
+export const api = methods => async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const missing = [!sql && 'DATABASE_URL', !process.env.APP_PASSWORD && 'APP_PASSWORD'].filter(Boolean);
+  if (missing.length) return res.status(503).json({ error: 'setup', missing });
+  try {
+    await init();
+    const run = Object.hasOwn(methods, req.method) && methods[req.method];
+    if (!run) { res.setHeader('Allow', Object.keys(methods).join(', ')); throw new Fail(405, 'method'); }
+    const out = await run(req);
+    return Array.isArray(out) ? res.status(out[0]).json(out[1]) : res.status(200).json(out);
+  } catch (e) {
+    if (e instanceof Fail) return res.status(e.status).json({ error: e.message });
+    console.error(e);
+    return res.status(500).json({ error: 'server' });
+  }
+};

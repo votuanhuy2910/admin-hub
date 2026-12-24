@@ -13,6 +13,7 @@
   <div id="list"></div>
   <button id="about"></button>
   <button id="upd" data-do="update" hidden></button>
+  <button id="usr">Người dùng</button>
   <button id="syn"></button>
   <small id="ver"></small>
 </nav>
@@ -24,6 +25,7 @@
     <div id="cards"></div>
     <details id="hid"><summary></summary><div></div></details>
   </section>
+  <section id="gate" hidden><h1>Đăng nhập để dùng Hub</h1><p id="gmsg"></p><div class="row"><button class="primary" id="gin">Đăng nhập</button></div></section>
   <section id="fail" hidden><h1></h1><p>Kiểm tra mạng rồi thử lại. Nếu các ứng dụng khác vẫn mở được thì trang web này đang gặp sự cố.</p><p class="muted" id="why"></p><div class="row"><button class="primary" id="retry">Thử lại</button><button id="failweb">Mở bằng trình duyệt</button></div></section>
   <section id="load" hidden><p class="muted">Đang mở…</p></section>
 </main>
@@ -36,14 +38,37 @@
   <p class="err" id="err" role="alert"></p>
   <div class="row end"><button type="button" id="cancel">Hủy</button><button class="primary">Lưu</button></div>
 </form></dialog>
-<dialog id="sdlg" aria-labelledby="sh"><form id="sform">
-  <h2 id="sh">Đồng bộ giữa các máy</h2>
-  <p class="muted" id="sinfo"></p>
-  <label>Địa chỉ máy chủ đồng bộ<input name="url" required placeholder="https://….vercel.app"></label>
-  <label>Mật khẩu đồng bộ<input name="password" type="password" required autocomplete="off"></label>
-  <p class="err" id="serr" role="alert"></p>
-  <div class="row end"><button type="button" id="soff">Tắt đồng bộ</button><button type="button" id="snow">Đồng bộ ngay</button><button type="button" id="scancel">Đóng</button><button class="primary" id="sgo">Kết nối</button></div>
-</form></dialog>
+<dialog id="sdlg" aria-labelledby="sh">
+  <h2 id="sh"></h2><p class="muted" id="sinfo"></p>
+  <form id="sform">
+    <label>Tên đăng nhập<input name="username" autocomplete="off" spellcheck="false" placeholder="Chủ Hub để trống"></label>
+    <label>Mật khẩu<input name="password" type="password" required autocomplete="off"></label>
+    <details><summary>Máy chủ</summary><input name="url" aria-label="Địa chỉ máy chủ"></details>
+    <p class="err" id="serr" role="alert"></p>
+    <div class="row end"><button type="button" class="shut">Đóng</button><button class="primary" id="sgo">Đăng nhập</button></div>
+  </form>
+  <form id="pform">
+    <label>Mật khẩu hiện tại<input name="password" type="password" required autocomplete="off"></label>
+    <label>Mật khẩu mới (ít nhất 8 ký tự)<input name="next" type="password" required minlength="8" maxlength="200" autocomplete="off"></label>
+    <p class="err" id="perr" role="alert"></p>
+    <div class="row end"><button type="button" id="pback">Hủy</button><button class="primary">Đổi mật khẩu</button></div>
+  </form>
+  <div class="row end" id="sbar"><button id="sout">Đăng xuất</button><button id="spw">Đổi mật khẩu</button><button id="snow">Đồng bộ ngay</button><button class="shut">Đóng</button></div>
+</dialog>
+<dialog id="udlg" aria-labelledby="uh">
+  <h2 id="uh"></h2><p class="err" id="uerr" role="alert"></p>
+  <div id="ulist"></div>
+  <form id="uform">
+    <label>Họ tên<input name="name" required maxlength="80"></label>
+    <label>Tên đăng nhập<input name="username" required minlength="2" maxlength="40" spellcheck="false" autocomplete="off" placeholder="chữ thường, số, dấu chấm"></label>
+    <div class="field"><label for="upass" id="upl"></label><div class="row"><input id="upass" name="password" minlength="8" maxlength="200" autocomplete="off" spellcheck="false"><button type="button" id="ugen">Tạo ngẫu nhiên</button></div></div>
+    <label>Vai trò<select name="role"><option value="user">Người dùng: chỉ thấy ứng dụng được giao</option><option value="admin">Quản trị: thấy và sửa tất cả</option></select></label>
+    <fieldset id="uapps"><legend>Ứng dụng được giao</legend><div></div></fieldset>
+    <label class="tick"><input type="checkbox" name="off">Khóa tài khoản</label>
+    <div class="row end"><button type="button" id="udel">Xóa</button><button type="button" id="uback">Quay lại</button><button class="primary">Lưu</button></div>
+  </form>
+  <div class="row end" id="ubar"><button class="shut">Đóng</button><button class="primary" id="uadd">Thêm người dùng</button></div>
+</dialog>
 <script src="shell.js"></script>
 </body>
 </html>
