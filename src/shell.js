@@ -6,7 +6,7 @@ const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ
 const STATUS = { ok: 'Đang hoạt động', down: 'Không truy cập được', checking: 'Đang kiểm tra…' };
 const SYNC = { busy: 'Đang đồng bộ…', offline: 'Chưa đồng bộ được, sẽ thử lại', password: 'Cần nhập lại mật khẩu', setup: 'Máy chủ chưa cài xong', address: 'Sai địa chỉ máy chủ' };
 const ERR = {
-  url: 'Địa chỉ máy chủ phải bắt đầu bằng https://', password: 'Mật khẩu của chủ Hub chưa đúng. Đây là APP_PASSWORD bạn đặt trên Vercel. Nếu bạn có tài khoản riêng, hãy nhập cả tên đăng nhập.',
+  url: 'Địa chỉ máy chủ phải bắt đầu bằng https://', password: 'Bạn chưa nhập tên đăng nhập, hoặc mật khẩu chưa đúng.',
   login: 'Tên đăng nhập hoặc mật khẩu chưa đúng.', locked: 'Nhập sai quá nhiều lần. Hãy thử lại sau 5 phút.', inactive: 'Tài khoản này đang bị khóa. Hãy liên hệ quản trị viên.',
   session: 'Phiên đăng nhập đã hết. Hãy đăng nhập lại.', forbidden: 'Tài khoản này không có quyền làm việc đó.',
   setup: 'Máy chủ chưa cài xong: cần nối Neon và đặt APP_PASSWORD trên Vercel, rồi Redeploy.',
@@ -16,6 +16,29 @@ const ERR = {
   username: 'Tên đăng nhập cần 2 đến 40 ký tự, chỉ gồm chữ thường không dấu, số, dấu chấm, gạch ngang.', weak: 'Mật khẩu cần ít nhất 8 ký tự.',
 };
 const say = code => code ? ERR[code] || ERR.offline : '';
+/* thông báo giữa trang: type là 'ok' | 'bad' | 'info' | 'ask'. Trả về true khi bấm nút chính.
+   auto: tự đóng sau từng ấy mili giây. no: chữ trên nút từ chối, có thì thành câu hỏi. */
+let noticeDone = null;
+function notice(type, title, text = '', { ok = 'Đã hiểu', no = '', auto = 0 } = {}) {
+  noticeDone?.(false);
+  const d = $('ndlg');
+  d.dataset.type = type; d.dataset.auto = auto || ''; $('nh').textContent = title; $('nt').textContent = text; $('nt').hidden = !text;
+  $('nok').textContent = ok; $('nno').textContent = no; $('nno').hidden = !no;
+  d.showModal(); (no ? $('nno') : $('nok')).focus();
+  return new Promise(done => {
+    const timer = auto && setTimeout(() => noticeDone?.(true), auto);
+    noticeDone = v => { noticeDone = null; clearTimeout(timer); d.close(); done(v); };
+  });
+}
+$('nok').onclick = () => noticeDone?.(true);
+$('nno').onclick = () => noticeDone?.(false);
+$('ndlg').onclick = () => { if ($('ndlg').dataset.auto) noticeDone?.(true); }; // thông báo tự đóng: bấm đâu cũng tắt
+$('ndlg').oncancel = e => { e.preventDefault(); noticeDone?.(false); };
+const good = (title, text) => notice('ok', title, text, { auto: 2500 });
+const fail = (title, code) => notice('bad', title, say(code));
+const contactAdmin = () => notice('info', 'Cấp lại mật khẩu', 'Hãy liên hệ Quản trị viên để được cấp lại mật khẩu, rồi đăng nhập bằng tên đăng nhập cũ và mật khẩu mới.');
+// Hộp thoại mở thì báo để giấu trang ứng dụng đang che phần giữa cửa sổ.
+new MutationObserver(() => act('modal', !!document.querySelector('dialog[open]'))).observe(document.body, { subtree: true, attributeFilter: ['open'] });
 let S = null, editing = null;
 
 const matches = a => { const q = norm($('q').value.trim()); return !q || norm(a.name + ' ' + (a.desc || '')).includes(q); };
@@ -31,7 +54,7 @@ function card(a) {
     btn(a.pinned ? 'Bỏ ghim' : 'Ghim lên đầu', 'pin', a.id),
     btn('Mở bằng trình duyệt', 'browser', a.id),
     ...(S.admin && a.repo ? [btn('Xem mã nguồn', 'code', a.id)] : []),
-    ...(S.admin ? [el('button', { textContent: 'Sửa thông tin', onclick: () => edit(a) }), btn('Ẩn', 'hide', a.id), btn('Bỏ khỏi Hub', 'remove', a.id)] : [])));
+    ...(S.admin ? [el('button', { textContent: 'Sửa thông tin', onclick: () => edit(a) }), btn('Ẩn', 'hide', a.id), el('button', { textContent: 'Bỏ khỏi Hub', onclick: () => removeApp(a) })] : [])));
   return el('article', { className: 'card' },
     el('div', {}, el('h2', { textContent: a.name }), el('p', { textContent: a.desc || a.url })),
     el('div', { className: 'st ' + st }, el('i', { className: 'dot ' + st }), STATUS[st]),
@@ -83,9 +106,13 @@ function render() {
   $('hid').hidden = !hid.length; $('hid').querySelector('summary').textContent = `Đang ẩn (${hid.length})`;
   $('hid').querySelector('div').replaceChildren(...hid.map(a => btn('Hiện lại ' + a.name, 'hide', a.id)));
 }
+async function removeApp(a) {
+  const yes = await notice('ask', `Bỏ “${a.name}” khỏi Hub?`, (S.sync.on ? 'Các máy khác đang đồng bộ cũng sẽ bỏ ứng dụng này. ' : '') + 'Trang web và dữ liệu của ứng dụng vẫn còn nguyên. Bạn có thể thêm lại bằng link.', { ok: 'Bỏ khỏi Hub', no: 'Hủy' });
+  if (yes) act('remove', a.id);
+}
 function edit(a) {
   editing = a?.id || null;
-  $('dh').textContent = a ? 'Sửa thông tin' : 'Thêm ứng dụng'; $('err').textContent = '';
+  $('dh').textContent = a ? 'Sửa thông tin' : 'Thêm ứng dụng';
   for (const k of ['name', 'url', 'desc', 'repo']) $('form').elements[k].value = a?.[k] || '';
   $('dlg').showModal();
 }
@@ -96,20 +123,21 @@ $('form').onsubmit = async e => {
   const d = Object.fromEntries(new FormData(e.target)); d.id = editing;
   if (!/^[a-z]+:\/\//i.test(d.url.trim())) d.url = 'https://' + d.url.trim();
   const err = await act('save', d);
-  $('err').textContent = err || ''; if (!err) $('dlg').close();
+  if (err) return notice('bad', 'Chưa lưu được', err);
+  $('dlg').close(); good(editing ? 'Đã lưu' : 'Đã thêm ứng dụng', d.name.trim());
 };
 /* đăng nhập, tài khoản của tôi */
 const needLogin = () => !S.sync.on || S.sync.state === 'password';
 function account(view) { // view: 'login' | 'me' | 'pass'
   $('sform').hidden = view !== 'login'; $('pform').hidden = view !== 'pass'; $('sbar').hidden = view !== 'me';
-  $('serr').textContent = $('perr').textContent = ''; $('sform').reset(); $('pform').reset();
-  $('sform').elements.url.value = S.sync.url; $('sdlg').dataset.view = view; accountText();
+  $('sform').reset(); $('pform').reset();
+  $('sdlg').dataset.view = view; accountText();
   if (!$('sdlg').open) $('sdlg').showModal();
 }
 function accountText() {
   const u = S.sync.user, view = $('sdlg').dataset.view;
   $('sh').textContent = view === 'login' ? 'Đăng nhập' : view === 'pass' ? 'Đổi mật khẩu' : u?.name || '';
-  $('sinfo').textContent = view === 'login' ? 'Chủ Hub để trống tên đăng nhập và nhập mật khẩu đồng bộ.' : view === 'pass' ? 'Các máy khác đang dùng tài khoản này sẽ phải đăng nhập lại.'
+  $('sinfo').textContent = view === 'login' ? 'Dùng tài khoản do Quản trị viên cấp.' : view === 'pass' ? 'Các máy khác đang dùng tài khoản này sẽ phải đăng nhập lại.'
     : u ? `${u.owner ? 'Đăng nhập bằng mật khẩu đồng bộ' : (u.role === 'admin' ? 'Quản trị' : 'Người dùng') + ' · ' + u.username}. ${syncText()}.` : '';
   $('spw').hidden = !u || u.owner;
 }
@@ -117,40 +145,60 @@ $('syn').onclick = () => account(needLogin() ? 'login' : 'me');
 $('gin').onclick = () => account('login');
 for (const b of document.querySelectorAll('.shut')) b.onclick = () => b.closest('dialog').close();
 $('snow').onclick = () => act('syncNow');
-$('sout').onclick = () => { $('sdlg').close(); act('signOut'); };
-$('spw').onclick = () => account('pass');
+$('sout').onclick = async () => {
+  const lost = await act('signOutCheck');
+  if (await notice('ask', 'Đăng xuất khỏi Hub?', (lost ? 'Danh sách chưa gửi được lên máy chủ. Thay đổi gần đây ở máy này sẽ mất. ' : '') + 'Lần sau bạn cần đăng nhập lại để dùng Hub trên máy này.', { ok: 'Đăng xuất', no: 'Hủy' })) { $('sdlg').close(); act('signOut'); }
+};
+$('spw').onclick = () => S.admin ? account('pass') : contactAdmin(); // người dùng không tự đổi, quản trị cấp lại
+$('forgot').onclick = contactAdmin;
 $('pback').onclick = () => account('me');
 $('sform').onsubmit = async e => {
   e.preventDefault();
-  const d = Object.fromEntries(new FormData(e.target));
-  if (d.url.trim() && !/^[a-z]+:\/\//i.test(d.url.trim())) d.url = 'https://' + d.url.trim();
-  $('sgo').disabled = true; $('serr').textContent = '';
-  const err = await act('signIn', d);
-  $('sgo').disabled = false; $('serr').textContent = say(err);
-  if (!err) { e.target.reset(); $('sdlg').close(); }
+  $('sgo').disabled = true; $('sgo').textContent = 'Đang đăng nhập…';
+  const err = await act('signIn', Object.fromEntries(new FormData(e.target)));
+  $('sgo').disabled = false; $('sgo').textContent = 'Đăng nhập';
+  if (err) { await fail('Chưa đăng nhập được', err); $('sform').elements.password.select(); return; }
+  e.target.reset(); $('sdlg').close(); good('Đăng nhập thành công', `Xin chào, ${S.sync.user?.name || ''}.`);
 };
 $('pform').onsubmit = async e => {
   e.preventDefault();
   const err = await act('changePassword', Object.fromEntries(new FormData(e.target)));
-  if (err) $('perr').textContent = say(err); else { account('me'); $('sinfo').textContent = 'Đã đổi mật khẩu.'; }
+  if (err) return fail('Chưa đổi được mật khẩu', err);
+  account('me'); good('Đã đổi mật khẩu');
 };
 
 /* quản lý người dùng */
 let users = [], who = null; // who: tài khoản đang sửa, null khi thêm mới
 function usersView(form) {
-  $('uform').hidden = !form; $('ulist').hidden = $('ubar').hidden = form; $('uerr').textContent = '';
+  $('uform').hidden = !form; $('ulist').hidden = $('ubar').hidden = form;
   $('uh').textContent = !form ? 'Người dùng' : who ? 'Sửa tài khoản' : 'Thêm người dùng';
+}
+// Chỉ hỏi máy chủ khi bấm; bấm lần nữa để giấu đi.
+function showPassword(u) {
+  const b = el('button', { textContent: 'Xem mật khẩu' });
+  b.onclick = async () => {
+    const line = b.closest('.urow').querySelector('code');
+    if (line) { line.remove(); b.textContent = 'Xem mật khẩu'; return; }
+    b.disabled = true;
+    const r = await act('userPassword', u.username);
+    b.disabled = false;
+    if (!r || r.error) return fail('Chưa xem được mật khẩu', r?.error || 'offline');
+    b.closest('.urow').firstChild.append(el('code', { textContent: r.password || 'Chưa xem được. Bấm Sửa để đặt lại mật khẩu.' }));
+    b.textContent = 'Giấu mật khẩu';
+  };
+  return b;
 }
 async function openUsers() {
   usersView(false); $('ulist').textContent = 'Đang tải…';
   if (!$('udlg').open) $('udlg').showModal();
   const r = await act('users');
-  if (!r?.users) { $('ulist').textContent = ''; $('uerr').textContent = say(r?.error || 'offline'); return; }
+  if (!r?.users) { $('ulist').textContent = 'Chưa tải được danh sách.'; return fail('Chưa tải được danh sách', r?.error || 'offline'); }
   users = r.users;
   $('ulist').replaceChildren(...users.map(u => {
     const n = u.apps.filter(id => S.apps.some(a => a.id === id)).length;
     return el('div', { className: 'urow' }, el('div', {}, el('b', { textContent: u.name }),
-      el('span', { textContent: `${u.username} · ${u.role === 'admin' ? 'Quản trị' : n + ' ứng dụng'}${u.active ? '' : ' · Đang khóa'}` })), el('button', { textContent: 'Sửa', onclick: () => editUser(u) }));
+      el('span', { textContent: `${u.username} · ${u.role === 'admin' ? 'Quản trị' : n + ' ứng dụng'}${u.active ? '' : ' · Đang khóa'}` })), 
+      el('div', { className: 'row' }, ...(u.role === 'user' ? [showPassword(u)] : []), el('button', { textContent: 'Sửa', onclick: () => editUser(u) })));
   }), ...(users.length ? [] : [el('p', { className: 'muted', textContent: 'Chưa có tài khoản nào. Thêm người dùng rồi gửi họ tên đăng nhập và mật khẩu.' })]));
 }
 function editUser(u) {
@@ -173,12 +221,14 @@ $('uform').onsubmit = async e => {
   const f = e.target.elements;
   const err = await act('saveUser', { create: !who, name: f.name.value, username: f.username.value, password: f.password.value, role: f.role.value, active: !f.off.checked,
     apps: [...e.target.querySelectorAll('[name=app]:checked')].map(x => x.value) });
-  if (err) $('uerr').textContent = say(err); else openUsers();
+  if (err) return fail('Chưa lưu được', err);
+  good(who ? 'Đã lưu tài khoản' : 'Đã tạo tài khoản', `${f.name.value.trim()} · ${f.username.value.trim().toLowerCase()}`); openUsers();
 };
 $('udel').onclick = async () => {
+  if (!await notice('ask', `Xóa tài khoản “${who.username}”?`, 'Người này sẽ bị đăng xuất khỏi Hub ở mọi máy trong tối đa 10 phút.', { ok: 'Xóa tài khoản', no: 'Hủy' })) return;
   const err = await act('removeUser', { username: who.username });
-  if (err === 'cancel') return;
-  if (err) $('uerr').textContent = say(err); else openUsers();
+  if (err) return fail('Chưa xóa được', err);
+  good('Đã xóa tài khoản', who.username); openUsers();
 };
 $('retry').onclick = () => act('reload', S.active);
 $('failweb').onclick = () => act('browser', S.active);

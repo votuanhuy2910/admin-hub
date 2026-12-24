@@ -1,5 +1,5 @@
 //   POST   { username, password }  đăng nhập -> { token, user }
-//   PUT    { password, next }      tự đổi mật khẩu; các máy khác phải đăng nhập lại
+//   PUT    { password, next }      quản trị tự đổi mật khẩu; các máy khác phải đăng nhập lại
 //   DELETE                         đăng xuất
 import { sql, api, whoami, publicUser, hashPassword, checkPassword, goodPassword, newSession, Fail } from '../lib/hub.js';
 
@@ -28,6 +28,7 @@ export default api({
   PUT: async req => {
     const me = await whoami(req), { password, next } = req.body || {};
     if (me.owner) throw new Fail(400, 'data'); // mật khẩu của chủ Hub đổi trên Vercel
+    if (me.role !== 'admin') throw new Fail(403, 'forbidden'); // mật khẩu người dùng do quản trị cấp
     if (!goodPassword(next)) throw new Fail(400, 'weak');
     if (typeof password !== 'string') throw new Fail(401, 'login');
     await verify(me.username, password);

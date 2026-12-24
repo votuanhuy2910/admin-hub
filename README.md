@@ -27,6 +27,8 @@ Quyền ở đây chỉ quyết định ứng dụng nào hiện trong Hub. Ai b
 
 Mỗi tài khoản có kho đăng nhập web riêng trên máy. Khóa, xóa tài khoản hoặc đổi quyền có hiệu lực ở lần đồng bộ kế tiếp, tối đa 10 phút. Không đưa `APP_PASSWORD` cho người dùng.
 
+Mật khẩu của **Người dùng** do quản trị cấp: người dùng không tự đổi được, quản trị xem lại ở nút **Xem mật khẩu**. Mật khẩu này được lưu mã hóa bằng khóa lấy từ `APP_PASSWORD`; đổi `APP_PASSWORD` thì phải đặt lại mới xem được, còn đăng nhập vẫn bình thường. Mật khẩu của **Quản trị** không xem lại được, quản trị tự đổi.
+
 ## Phím tắt
 F5 tải lại · Ctrl+W đóng tab · Ctrl+Tab chuyển tab · Ctrl+H trang chính · Ctrl + / Ctrl - / Ctrl 0 cỡ chữ
 

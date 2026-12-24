@@ -35,28 +35,24 @@
   <label>Địa chỉ web<input name="url" required placeholder="https://…"></label>
   <label>Mô tả (không bắt buộc)<input name="desc" maxlength="200"></label>
   <label>Link GitHub (không bắt buộc)<input name="repo" placeholder="https://github.com/…"></label>
-  <p class="err" id="err" role="alert"></p>
   <div class="row end"><button type="button" id="cancel">Hủy</button><button class="primary">Lưu</button></div>
 </form></dialog>
 <dialog id="sdlg" aria-labelledby="sh">
   <h2 id="sh"></h2><p class="muted" id="sinfo"></p>
   <form id="sform">
-    <label>Tên đăng nhập<input name="username" autocomplete="off" spellcheck="false" placeholder="Chủ Hub để trống"></label>
+    <label>Tên đăng nhập<input name="username" autocomplete="off" spellcheck="false"></label>
     <label>Mật khẩu<input name="password" type="password" required autocomplete="off"></label>
-    <details><summary>Máy chủ</summary><input name="url" aria-label="Địa chỉ máy chủ"></details>
-    <p class="err" id="serr" role="alert"></p>
-    <div class="row end"><button type="button" class="shut">Đóng</button><button class="primary" id="sgo">Đăng nhập</button></div>
+    <div class="row end"><button type="button" id="forgot">Quên mật khẩu?</button><button type="button" class="shut">Đóng</button><button class="primary" id="sgo">Đăng nhập</button></div>
   </form>
   <form id="pform">
     <label>Mật khẩu hiện tại<input name="password" type="password" required autocomplete="off"></label>
     <label>Mật khẩu mới (ít nhất 8 ký tự)<input name="next" type="password" required minlength="8" maxlength="200" autocomplete="off"></label>
-    <p class="err" id="perr" role="alert"></p>
     <div class="row end"><button type="button" id="pback">Hủy</button><button class="primary">Đổi mật khẩu</button></div>
   </form>
   <div class="row end" id="sbar"><button id="sout">Đăng xuất</button><button id="spw">Đổi mật khẩu</button><button id="snow">Đồng bộ ngay</button><button class="shut">Đóng</button></div>
 </dialog>
 <dialog id="udlg" aria-labelledby="uh">
-  <h2 id="uh"></h2><p class="err" id="uerr" role="alert"></p>
+  <h2 id="uh"></h2>
   <div id="ulist"></div>
   <form id="uform">
     <label>Họ tên<input name="name" required maxlength="80"></label>
@@ -68,6 +64,10 @@
     <div class="row end"><button type="button" id="udel">Xóa</button><button type="button" id="uback">Quay lại</button><button class="primary">Lưu</button></div>
   </form>
   <div class="row end" id="ubar"><button class="shut">Đóng</button><button class="primary" id="uadd">Thêm người dùng</button></div>
+</dialog>
+<dialog id="ndlg" role="alertdialog" aria-labelledby="nh" aria-describedby="nt">
+  <span id="nicon" aria-hidden="true"></span><h2 id="nh"></h2><p id="nt"></p>
+  <div class="row" id="nbar"><button id="nno"></button><button class="primary" id="nok"></button></div>
 </dialog>
 <script src="shell.js"></script>
 </body>

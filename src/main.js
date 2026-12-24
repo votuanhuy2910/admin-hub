@@ -40,16 +40,17 @@ function push() {
   if (!win || win.isDestroyed()) return;
   win.webContents.send('state', {
     version: app.getVersion(), apps: config.apps, active, status, update, downloading,
-    sync: { on: !!config.sync, url: config.sync?.url || SYNC_URL, state: syncState, at: syncAt, user: config.sync?.user }, gate: gated(), admin: !gated() && !isUser(),
+    sync: { on: !!config.sync, state: syncState, at: syncAt, user: config.sync?.user }, gate: gated(), admin: !gated() && !isUser(),
     tabs: [...views].map(([id, v]) => ({ id, name: (find(id) || v.app).name, state: v.state, error: v.error })),
   });
 }
+let modal = false; // đang mở hộp thoại: giấu trang ứng dụng, nếu không nó che mất hộp thoại
 function layout() {
   if (!win || win.isDestroyed()) return;
   const { width, height } = win.getContentBounds();
   for (const [id, v] of views) {
     v.view.setBounds({ x: SIDE, y: TOP, width: Math.max(0, width - SIDE), height: Math.max(0, height - TOP) });
-    v.view.setVisible(id === active && v.state !== 'error');
+    v.view.setVisible(id === active && v.state !== 'error' && !modal);
   }
 }
 function show(id) {
@@ -157,7 +158,7 @@ const checkAll = () => Promise.all([...config.apps.filter(a => !a.hidden), ABOUT
      user:   { username, name, role, owner }; role 'user' chỉ xem được ứng dụng được giao, ghim lưu riêng ở pins
      base:   danh sách ở lần đồng bộ trước (chỉ admin)
    config.gate = true: phải đăng nhập mới dùng được Hub. Máy đã dùng từ trước 1.3 mà chưa bật đồng bộ thì không bị chặn. */
-const SYNC_URL = 'https://admin-hub-sync.vercel.app';
+const SYNC_URL = process.env.HUB_SYNC_URL || 'https://admin-hub-sync.vercel.app'; // biến môi trường chỉ để chạy thử
 const OWNER = { username: '', name: 'Chủ Hub', role: 'admin', owner: true };
 let syncState = '', syncAt = 0, syncJob = null, syncAgain = false; // syncState: '' | busy | ok | mã lỗi
 class SyncError extends Error {}
@@ -266,7 +267,7 @@ function closeTabs() {
   return new Promise(done => { tabsDone = ok => { tabsDone = null; done(ok); }; for (const id of [...views.keys()]) closeApp(id); });
 }
 async function signIn(d) {
-  const u = goodUrl(text(d?.url, 500) || SYNC_URL), x = u && new URL(u);
+  const u = goodUrl(text(d?.url, 500) || config.sync?.url || SYNC_URL), x = u && new URL(u);
   const username = text(d?.username, 80).toLowerCase(), password = String(d?.password ?? '').slice(0, 200);
   if (!x || (x.protocol !== 'https:' && x.hostname !== '127.0.0.1')) return 'url';
   if (!password) return username ? 'login' : 'password';
@@ -287,13 +288,7 @@ async function signIn(d) {
 async function signOut() {
   const s = config.sync;
   if (!s) return;
-  if (!isUser()) await sync();
-  const lost = !isUser() && syncState !== 'ok';
-  const r = dialog.showMessageBoxSync(win, {
-    type: lost ? 'warning' : 'question', buttons: ['Hủy', 'Đăng xuất'], defaultId: 0, cancelId: 0, noLink: true, title: 'Đăng xuất',
-    message: 'Đăng xuất khỏi Hub?', detail: (lost ? 'Danh sách chưa gửi được lên máy chủ. Thay đổi gần đây ở máy này sẽ mất. ' : '') + 'Lần sau bạn cần đăng nhập lại để dùng Hub trên máy này.',
-  });
-  if (r !== 1 || !await closeTabs() || config.sync !== s) return;
+  if (!await closeTabs() || config.sync !== s) return;
   if (s.token) try { call(s.url, credentials(s), 'login', 'DELETE').catch(() => {}); } catch { /* không giải mã được thì bỏ qua */ }
   signedOut();
 }
@@ -331,7 +326,7 @@ function watchUpdates() {
 
 /* ---------- lệnh từ giao diện ---------- */
 const text = (v, n) => String(v ?? '').trim().slice(0, n);
-const ADMIN_ONLY = new Set(['hide', 'save', 'remove', 'code', 'users', 'saveUser', 'removeUser']);
+const ADMIN_ONLY = new Set(['hide', 'save', 'remove', 'code', 'users', 'userPassword', 'saveUser', 'removeUser']);
 const actions = {
   ready: () => push(),
   open: id => openApp(id),
@@ -364,36 +359,28 @@ const actions = {
     return '';
   },
   remove: id => {
-    const a = find(id);
-    if (!a) return;
-    const r = dialog.showMessageBoxSync(win, {
-      type: 'question', buttons: ['Hủy', 'Bỏ khỏi Hub'], defaultId: 0, cancelId: 0, noLink: true, title: 'Bỏ ứng dụng',
-      message: `Bỏ “${a.name}” khỏi Hub?`, detail: (config.sync ? 'Các máy khác đang đồng bộ cũng sẽ bỏ ứng dụng này. ' : '') + 'Trang web và dữ liệu của ứng dụng vẫn còn nguyên. Bạn có thể thêm lại bằng link.',
-    });
-    if (r !== 1) return;
+    if (id === ABOUT.id || !find(id)) return;
     closeApp(id); config.apps = config.apps.filter(x => x.id !== id); delete status[id]; changed();
   },
   syncNow: () => { sync(); },
+  modal: on => { modal = !!on; layout(); },
+  signOutCheck: async () => { if (isUser()) return false; await sync(); return syncState !== 'ok'; }, // true: còn thay đổi chưa gửi
   signOut: () => signOut(),
   // Trả về '' khi được, hoặc mã lỗi để giao diện giải thích.
   signIn: d => signIn(d),
   changePassword: async d => {
     const s = config.sync;
     if (!s?.token) return 'login';
+    if (isUser()) return 'forbidden';
     try { await call(s.url, credentials(s), 'login', 'PUT', { password: String(d?.password ?? ''), next: String(d?.next ?? '') }); return ''; } catch (e) { return e.message; }
   },
   users: () => manage('users'),
+  userPassword: name => manage('users?password=' + encodeURIComponent(text(name, 80))),
   saveUser: async d => {
     const r = await manage('users', d.create ? 'POST' : 'PUT', { username: text(d.username, 80), name: text(d.name, 80), role: d.role, apps: d.apps, active: d.active, password: d.password || undefined });
     return r.error || '';
   },
-  removeUser: async d => {
-    const r = dialog.showMessageBoxSync(win, {
-      type: 'question', buttons: ['Hủy', 'Xóa tài khoản'], defaultId: 0, cancelId: 0, noLink: true, title: 'Xóa tài khoản',
-      message: `Xóa tài khoản “${text(d?.username, 80)}”?`, detail: 'Người này sẽ bị đăng xuất khỏi Hub ở mọi máy trong tối đa 10 phút.',
-    });
-    return r === 1 ? (await manage('users?username=' + encodeURIComponent(d.username), 'DELETE')).error || '' : 'cancel';
-  },
+  removeUser: async d => (await manage('users?username=' + encodeURIComponent(text(d?.username, 80)), 'DELETE')).error || '',
 };
 ipcMain.handle('do', (e, name, arg) => {
   if (e.sender !== win?.webContents || !Object.hasOwn(actions, name)) return;

@@ -1,7 +1,7 @@
 // Phần dùng chung của các API: kết nối Neon, tạo bảng, mật khẩu, nhận diện người gọi.
 // Biến môi trường: DATABASE_URL (Vercel tự thêm khi nối Neon), APP_PASSWORD (bắt buộc, là chìa khóa của chủ Hub).
 import { neon } from '@neondatabase/serverless';
-import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
 const scrypt = promisify(scryptCb);
@@ -15,6 +15,7 @@ const init = () => ready ??= (async () => {
   await sql`CREATE TABLE IF NOT EXISTS admin_hub_users (
     username text PRIMARY KEY, name text NOT NULL, role text NOT NULL, apps text NOT NULL DEFAULT '[]', pass text NOT NULL,
     active boolean NOT NULL DEFAULT true, fails int NOT NULL DEFAULT 0, locked_until timestamptz, created timestamptz NOT NULL DEFAULT now())`;
+  await sql`ALTER TABLE admin_hub_users ADD COLUMN IF NOT EXISTS sealed text`;
   await sql`CREATE TABLE IF NOT EXISTS admin_hub_sessions (
     token text PRIMARY KEY, username text NOT NULL REFERENCES admin_hub_users(username) ON DELETE CASCADE, expires timestamptz NOT NULL)`;
 })().catch(e => { ready = null; throw e; });
@@ -28,6 +29,22 @@ export async function hashPassword(p) {
 export async function checkPassword(p, stored) {
   const [salt, key] = stored.split(':');
   return timingSafeEqual(await scrypt(p, Buffer.from(salt, 'hex'), 32), Buffer.from(key, 'hex'));
+}
+// Mật khẩu của người dùng do quản trị cấp nên quản trị xem lại được: ngoài bản băm để đăng nhập, lưu thêm bản mã hóa
+// AES-256-GCM. Khóa lấy từ APP_PASSWORD, không nằm trong cơ sở dữ liệu. Đổi APP_PASSWORD thì không xem lại được bản cũ,
+// nhưng người dùng vẫn đăng nhập bình thường.
+let sealKey = null;
+const key = () => sealKey ??= scrypt(process.env.APP_PASSWORD, 'admin-hub/sealed-password', 32);
+export async function seal(username, password) {
+  const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', await key(), iv).setAAD(Buffer.from(username));
+  return Buffer.concat([iv, c.update(password, 'utf8'), c.final(), c.getAuthTag()]).toString('base64');
+}
+export async function unseal(username, sealed) {
+  try {
+    const b = Buffer.from(sealed, 'base64');
+    const d = createDecipheriv('aes-256-gcm', await key(), b.subarray(0, 12)).setAAD(Buffer.from(username)).setAuthTag(b.subarray(-16));
+    return Buffer.concat([d.update(b.subarray(12, -16)), d.final()]).toString('utf8');
+  } catch { return null; }
 }
 export const goodPassword = p => typeof p === 'string' && p.length >= 8 && p.length <= 200;
 export async function newSession(username) {
