@@ -13,6 +13,10 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
-      - run: npx electron-builder --win --x64 --publish always
+      - run: npx electron-builder --win --x64 --publish never
+      # electron-builder tự đăng thì đôi khi tạo hai bản phát hành trùng tag, mỗi bản thiếu file.
+      # gh tải đủ file lên bản nháp rồi mới công khai, nên Hub không bao giờ thấy bản thiếu.
+      - shell: bash
+        run: gh release create "$GITHUB_REF_NAME" dist/*.exe dist/*.exe.blockmap dist/latest.yml --verify-tag --title "${GITHUB_REF_NAME#v}" --notes ""
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
