@@ -29,7 +29,7 @@ Với ứng dụng chưa nối đăng nhập, quyền ở đây chỉ quyết đ
 Knowledge Chat, Quy trình làm việc và Lịch trực mở từ Hub là vào luôn. Lịch trực chỉ dành cho quản trị. Quy trình có hai mức: **Chỉ xem** và **Được sửa**, chọn trong **Người dùng → Sửa**. Khóa tài khoản hoặc thu quyền có hiệu lực trong ứng dụng sau khoảng 2 phút.
 
 Nối thêm một ứng dụng:
-1. Máy chủ của ứng dụng nhận `POST /api/hub-login` (trường `ticket`), gọi `POST https://admin-hub-sync.vercel.app/api/verify` với `{ app, ticket }` để lấy `{ user, level, grant }`, rồi tạo phiên. Hỏi lại quyền bằng `{ app, grant }`. Mẫu: `api/hub-login.js` của dự án workflow.
+1. Máy chủ của ứng dụng nhận `POST /api/hub-login` (trường `ticket`), gọi `POST https://admin-hub-sync.vercel.app/api/verify` với `{ app, ticket }` để lấy `{ user, level, grant }`, rồi tạo phiên. Hỏi lại quyền bằng `{ app, grant }`. Muốn có form đăng nhập ngay trên website thì gửi `{ app, username, password }`, kết quả giống như đổi vé (xem `api/auth.js` của workflow). Mẫu: `api/hub-login.js` của dự án workflow.
 2. Thêm mã ứng dụng vào `LINKS` trong `sync/lib/hub.js`.
 
 Mỗi tài khoản có kho đăng nhập web riêng trên máy. Khóa, xóa tài khoản hoặc đổi quyền có hiệu lực ở lần đồng bộ kế tiếp, tối đa 10 phút. Không đưa `APP_PASSWORD` cho người dùng.
