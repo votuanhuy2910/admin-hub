@@ -40,7 +40,7 @@ function push() {
   if (!win || win.isDestroyed()) return;
   win.webContents.send('state', {
     version: app.getVersion(), apps: config.apps, active, status, update, downloading,
-    sync: { on: !!config.sync, state: syncState, at: syncAt, user: config.sync?.user }, gate: gated(), admin: !gated() && !isUser(),
+    sync: { on: !!config.sync, state: syncState, at: syncAt, user: config.sync?.user, links: config.sync?.links }, gate: gated(), admin: !gated() && !isUser(),
     tabs: [...views].map(([id, v]) => ({ id, name: (find(id) || v.app).name, state: v.state, error: v.error })),
   });
 }
@@ -119,9 +119,28 @@ function openApp(id) {
     if (active === id) show([...views.keys()].pop() || null); else push();
   });
   win.contentView.addChildView(view);
-  wc.loadURL(a.url).catch(() => { /* đã xử lý ở did-fail-load */ });
+  launch(a, v);
   show(id);
 }
+// Ứng dụng nối với Hub nhận một vé dùng một lần rồi tự tạo phiên; ứng dụng khác thì mở thẳng.
+async function launch(a, v) {
+  const s = config.sync, wc = v.view.webContents;
+  let url = a.url, options;
+  if (s?.links?.sso.includes(a.id)) {
+    try {
+      const { ticket } = await call(s.url, credentials(s), 'ticket', 'POST', { app: a.id });
+      url = new URL('/api/hub-login', a.url).href;
+      options = { postData: [{ type: 'rawData', bytes: Buffer.from('ticket=' + encodeURIComponent(ticket)) }], extraHeaders: 'Content-Type: application/x-www-form-urlencoded' };
+    } catch (e) {
+      if (views.get(a.id) !== v) return;
+      v.state = 'error'; v.error = NO_TICKET[e.message] || 'Chưa lấy được quyền mở ứng dụng từ máy chủ của Hub.'; layout(); push();
+      if (e.message !== 'offline') sync(); // hết phiên hoặc bị thu quyền: cập nhật lại ngay
+      return;
+    }
+  }
+  if (views.get(a.id) === v && !wc.isDestroyed()) wc.loadURL(url, options).catch(() => { /* đã xử lý ở did-fail-load */ });
+}
+const NO_TICKET = { forbidden: 'Bạn chưa được giao ứng dụng này.', session: 'Phiên đăng nhập Hub đã hết.', password: 'Cần đăng nhập lại Hub.', offline: 'Không kết nối được máy chủ của Hub.' };
 // Mọi tab đã đóng: cài bản mới rồi mở lại Hub, hoặc thoát hẳn.
 // Vừa đổi danh sách rồi đóng ngay thì chờ gửi xong, tối đa 4 giây; chưa kịp thì lần mở sau gửi tiếp.
 async function finish() {
@@ -134,7 +153,7 @@ const closeApp = id => views.get(id)?.view.webContents.close({ waitForBeforeUnlo
 function reload(id) {
   const v = views.get(id);
   if (!v) return;
-  if (v.state === 'error') { v.state = 'loading'; v.view.webContents.loadURL((find(id) || v.app).url).catch(() => {}); layout(); push(); }
+  if (v.state === 'error') { v.state = 'loading'; layout(); push(); launch(find(id) || v.app, v); }
   else v.view.webContents.reloadIgnoringCache();
 }
 
@@ -153,10 +172,11 @@ async function check(id) {
 const checkAll = () => Promise.all([...config.apps.filter(a => !a.hidden), ABOUT].map(a => check(a.id)));
 
 /* ---------- đăng nhập và đồng bộ ----------
-   config.sync = { url, secret, token, user, base, pins }
+   config.sync = { url, secret, token, user, base, pins, links }
      secret: mật khẩu của chủ Hub, hoặc mã phiên (token = true) của tài khoản; đã mã hóa bằng tài khoản Windows
      user:   { username, name, role, owner }; role 'user' chỉ xem được ứng dụng được giao, ghim lưu riêng ở pins
      base:   danh sách ở lần đồng bộ trước (chỉ admin)
+     links:  ứng dụng nào nối đăng nhập với Hub, có mức quyền, chỉ dành cho quản trị (LINKS ở sync/lib/hub.js)
    config.gate = true: phải đăng nhập mới dùng được Hub. Máy đã dùng từ trước 1.3 mà chưa bật đồng bộ thì không bị chặn. */
 const SYNC_URL = process.env.HUB_SYNC_URL || 'https://admin-hub-sync.vercel.app'; // biến môi trường chỉ để chạy thử
 const OWNER = { username: '', name: 'Chủ Hub', role: 'admin', owner: true };
@@ -208,7 +228,7 @@ async function syncOnce(s) {
   for (let i = 0; i < 5; i++) {
     if (config.sync !== s) return; // vừa đăng xuất hoặc đổi tài khoản
     const remote = clean(got.apps), me = got.me || OWNER, was = s.user.role;
-    s.user = me;
+    s.user = me; s.links = got.links || s.links;
     if (me.role === 'user') { // chỉ nhận danh sách được giao, không gửi gì lên
       s.base = null; s.pins ||= [];
       const next = remote.map(a => ({ ...a, pinned: s.pins.includes(a.id) }));
@@ -310,7 +330,7 @@ function watchUpdates() {
     update = i.version; downloading = ''; push();
     // Mỗi phiên bản chỉ tự cài một lần: nếu cài hỏng thì còn nút bấm, không lặp mở/đóng mãi.
     if (config.tried === update) return;
-    const typing = await win.webContents.executeJavaScript("!!document.querySelector('dialog[open]') || !!document.getElementById('q').value").catch(() => true);
+    const typing = await win.webContents.executeJavaScript("!!document.querySelector('dialog[open]') || [...document.querySelectorAll('#q,#lform input')].some(i => i.value)").catch(() => true);
     if (typing || views.size || installing || quitting || win.isDestroyed()) return;
     config.tried = update; saveConfig();
     installing = true; finish();
