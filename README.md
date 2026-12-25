@@ -15,7 +15,7 @@ Danh sách ứng dụng, ghim và ẩn được lưu trên Neon qua `sync/api/ap
 3. **Settings → Environment Variables**: thêm `APP_PASSWORD`, nên dài và khó đoán.
 4. **Deployments → Redeploy**.
 
-Ở mỗi máy, bấm **Đăng nhập**. Chủ Hub để trống tên đăng nhập và nhập `APP_PASSWORD`. Mật khẩu được mã hóa bằng tài khoản Windows của máy đó.
+Ở mỗi máy, đăng nhập ở màn hình đầu. Chủ Hub để trống tên đăng nhập và nhập `APP_PASSWORD`. Mật khẩu được mã hóa bằng tài khoản Windows của máy đó.
 
 Hub đồng bộ khi mở, khi quay lại cửa sổ, khi bạn đổi danh sách và mỗi 10 phút. Mất mạng thì dùng danh sách lần trước và gửi thay đổi sau. Đăng nhập trong từng ứng dụng không được đồng bộ.
 
@@ -23,7 +23,14 @@ Hub đồng bộ khi mở, khi quay lại cửa sổ, khi bạn đổi danh sác
 - **Chủ Hub** (`APP_PASSWORD`) và **Quản trị**: thấy tất cả, sửa danh sách, quản lý tài khoản ở nút **Người dùng**.
 - **Người dùng**: chỉ thấy ứng dụng được giao, ghim cho riêng mình, không sửa được danh sách.
 
-Quyền ở đây chỉ quyết định ứng dụng nào hiện trong Hub. Ai biết link vẫn mở được bằng trình duyệt, nên mỗi ứng dụng phải tự có đăng nhập.
+Với ứng dụng chưa nối đăng nhập, quyền ở đây chỉ quyết định ứng dụng nào hiện trong Hub: ai biết link vẫn mở được bằng trình duyệt, nên ứng dụng đó phải tự có đăng nhập.
+
+## Đăng nhập chung
+Knowledge Chat, Quy trình làm việc và Lịch trực mở từ Hub là vào luôn. Lịch trực chỉ dành cho quản trị. Quy trình có hai mức: **Chỉ xem** và **Được sửa**, chọn trong **Người dùng → Sửa**. Khóa tài khoản hoặc thu quyền có hiệu lực trong ứng dụng sau khoảng 2 phút.
+
+Nối thêm một ứng dụng:
+1. Máy chủ của ứng dụng nhận `POST /api/hub-login` (trường `ticket`), gọi `POST https://admin-hub-sync.vercel.app/api/verify` với `{ app, ticket }` để lấy `{ user, level, grant }`, rồi tạo phiên. Hỏi lại quyền bằng `{ app, grant }`. Mẫu: `api/hub-login.js` của dự án workflow.
+2. Thêm mã ứng dụng vào `LINKS` trong `sync/lib/hub.js`.
 
 Mỗi tài khoản có kho đăng nhập web riêng trên máy. Khóa, xóa tài khoản hoặc đổi quyền có hiệu lực ở lần đồng bộ kế tiếp, tối đa 10 phút. Không đưa `APP_PASSWORD` cho người dùng.
 

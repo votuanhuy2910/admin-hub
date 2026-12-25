@@ -93,8 +93,6 @@ function render() {
   $('tools').replaceChildren(...(S.active ? [btn('Tải lại', 'reload', S.active), btn('Mở bằng trình duyệt', 'browser', S.active)] : []));
 
   const tab = S.tabs.find(t => t.id === S.active);
-  $('gate').hidden = !S.gate || !!tab;
-  $('gmsg').textContent = S.sync.state === 'session' ? 'Phiên đăng nhập đã hết, hoặc tài khoản đã bị khóa. Hãy đăng nhập lại hoặc liên hệ quản trị viên.' : 'Dùng tài khoản do quản trị viên cấp.';
   $('home').hidden = S.gate || !!tab; $('fail').hidden = tab?.state !== 'error'; $('load').hidden = !tab || tab.state === 'error';
   if (tab?.state === 'error') { $('fail').querySelector('h1').textContent = 'Không mở được ' + name(tab.id); $('why').textContent = 'Mã lỗi: ' + tab.error; }
 
@@ -142,7 +140,6 @@ function accountText() {
   $('spw').hidden = !u || u.owner;
 }
 $('syn').onclick = () => account(needLogin() ? 'login' : 'me');
-$('gin').onclick = () => account('login');
 for (const b of document.querySelectorAll('.shut')) b.onclick = () => b.closest('dialog').close();
 $('snow').onclick = () => act('syncNow');
 $('sout').onclick = async () => {
@@ -168,6 +165,7 @@ $('pform').onsubmit = async e => {
 };
 
 /* quản lý người dùng */
+const links = (kind, id) => !!S.sync.links?.[kind].includes(id);
 let users = [], who = null; // who: tài khoản đang sửa, null khi thêm mới
 function usersView(form) {
   $('uform').hidden = !form; $('ulist').hidden = $('ubar').hidden = form;
@@ -206,7 +204,15 @@ function editUser(u) {
   const f = $('uform').elements; $('uform').reset();
   f.name.value = u?.name || ''; f.username.value = u?.username || ''; f.username.readOnly = !!u; f.role.value = u?.role || 'user'; f.off.checked = !!u && !u.active;
   f.password.required = !u; $('upl').textContent = u ? 'Đặt lại mật khẩu (để trống nếu giữ nguyên)' : 'Mật khẩu ban đầu (ít nhất 8 ký tự)';
-  $('uapps').querySelector('div').replaceChildren(...S.apps.map(a => el('label', { className: 'tick' }, el('input', { type: 'checkbox', name: 'app', value: a.id, checked: !!u?.apps.includes(a.id) }), a.name)));
+  $('uapps').querySelector('div').replaceChildren(...S.apps.filter(a => !links('adminOnly', a.id)).map(a => {
+    const box = el('label', { className: 'tick' }, el('input', { type: 'checkbox', name: 'app', value: a.id, checked: !!u?.apps.includes(a.id) }), a.name);
+    if (!links('levels', a.id)) return box;
+    const level = el('select', { name: 'level' }, el('option', { value: '', textContent: 'Chỉ xem' }), el('option', { value: a.id + ':edit', textContent: 'Được sửa' }));
+    level.setAttribute('aria-label', 'Mức quyền với ' + a.name);
+    if (u?.apps.includes(a.id + ':edit')) level.value = a.id + ':edit';
+    const input = box.firstChild; level.hidden = !input.checked; input.onchange = () => { level.hidden = !input.checked; };
+    return el('div', { className: 'lv' }, box, level);
+  }));
   $('uapps').hidden = f.role.value === 'admin'; $('udel').hidden = !u;
 }
 $('usr').onclick = openUsers;
@@ -220,7 +226,7 @@ $('uform').onsubmit = async e => {
   e.preventDefault();
   const f = e.target.elements;
   const err = await act('saveUser', { create: !who, name: f.name.value, username: f.username.value, password: f.password.value, role: f.role.value, active: !f.off.checked,
-    apps: [...e.target.querySelectorAll('[name=app]:checked')].map(x => x.value) });
+    apps: [...e.target.querySelectorAll('[name=app]:checked')].flatMap(x => [x.value, x.closest('.lv')?.querySelector('select').value || []].flat()) });
   if (err) return fail('Chưa lưu được', err);
   good(who ? 'Đã lưu tài khoản' : 'Đã tạo tài khoản', `${f.name.value.trim()} · ${f.username.value.trim().toLowerCase()}`); openUsers();
 };
@@ -241,5 +247,5 @@ document.addEventListener('click', e => {
   for (const d of document.querySelectorAll('.card details[open]')) if (!d.contains(e.target) || e.target.closest('.menu')) { d.open = false; closed = true; }
   if (closed) render();
 });
-hub.onState(s => { S = s; render(); });
+hub.onState(s => { S = s; render(); welcome(s); });
 act('ready');

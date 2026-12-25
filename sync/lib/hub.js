@@ -18,6 +18,8 @@ const init = () => ready ??= (async () => {
   await sql`ALTER TABLE admin_hub_users ADD COLUMN IF NOT EXISTS sealed text`;
   await sql`CREATE TABLE IF NOT EXISTS admin_hub_sessions (
     token text PRIMARY KEY, username text NOT NULL REFERENCES admin_hub_users(username) ON DELETE CASCADE, expires timestamptz NOT NULL)`;
+  await sql`CREATE TABLE IF NOT EXISTS admin_hub_tickets (
+    token text PRIMARY KEY, kind text NOT NULL, username text NOT NULL, app text NOT NULL, expires timestamptz NOT NULL)`;
 })().catch(e => { ready = null; throw e; });
 
 const sha = s => createHash('sha256').update(s);
@@ -52,6 +54,41 @@ export async function newSession(username) {
   await sql`DELETE FROM admin_hub_sessions WHERE expires < now()`;
   await sql`INSERT INTO admin_hub_sessions (token, username, expires) VALUES (${tokenHash(token)}, ${username}, now() + interval '90 days')`;
   return token;
+}
+
+/* ---------- đăng nhập chung cho các ứng dụng ----------
+   sso: ứng dụng nhận vé tại /api/hub-login; levels: có hai mức chỉ xem / được sửa; adminOnly: không giao cho người dùng.
+   Quyền sửa lưu trong danh sách ứng dụng được giao dưới dạng '<mã>:edit', bên cạnh '<mã>'. */
+export const LINKS = { sso: ['knowledge-chat', 'quy-trinh', 'lich-truc'], levels: ['quy-trinh'], adminOnly: ['lich-truc'] };
+export const allowed = apps => apps.filter(id => !LINKS.adminOnly.includes(id.split(':')[0]));
+
+// Quyền hiện tại của một tài khoản với một ứng dụng, null nếu không có. username rỗng là chủ Hub.
+export async function access(username, app) {
+  const [r] = await sql`SELECT data FROM admin_hub_apps WHERE id = 1`;
+  if (!r || !JSON.parse(r.data).some(a => a.id === app)) return null;
+  if (!username) return { user: { id: 'owner', username: 'chu-hub', name: 'Chủ Hub' }, level: 'admin' };
+  // id kèm lúc tạo: xóa rồi tạo lại cùng tên đăng nhập thì là người khác
+  const [u] = await sql`SELECT username, name, role, apps, extract(epoch FROM created)::bigint::text AS born
+    FROM admin_hub_users WHERE username = ${username} AND active`;
+  if (!u) return null;
+  const apps = allowed(JSON.parse(u.apps));
+  const level = u.role === 'admin' ? 'admin' : !apps.includes(app) ? null : apps.includes(app + ':edit') ? 'edit' : 'view';
+  return level && { user: { id: u.username + '-' + u.born, username: u.username, name: u.name }, level };
+}
+// kind: 'ticket' (60 giây, dùng một lần) hoặc 'grant' (7 ngày, ứng dụng giữ để hỏi lại quyền). Chỉ lưu bản băm.
+export async function issue(kind, username, app) {
+  const token = randomBytes(32).toString('base64url'), seconds = kind === 'ticket' ? 60 : 7 * 86400;
+  await sql`DELETE FROM admin_hub_tickets WHERE expires < now()`;
+  await sql`INSERT INTO admin_hub_tickets (token, kind, username, app, expires)
+    VALUES (${tokenHash(token)}, ${kind}, ${username}, ${app}, now() + make_interval(secs => ${seconds}))`;
+  return token;
+}
+export async function redeem(kind, token, app) {
+  const h = tokenHash(token);
+  const [r] = kind === 'ticket'
+    ? await sql`DELETE FROM admin_hub_tickets WHERE token = ${h} AND kind = 'ticket' AND app = ${app} AND expires > now() RETURNING username`
+    : await sql`SELECT username FROM admin_hub_tickets WHERE token = ${h} AND kind = 'grant' AND app = ${app} AND expires > now()`;
+  return r ? r.username : null;
 }
 
 // Lỗi trả về cho Hub: { error: code }.

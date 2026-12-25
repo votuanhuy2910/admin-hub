@@ -1,12 +1,12 @@
 // Quản lý người dùng, chỉ admin.
 //   GET -> { users }   GET ?password=<tên đăng nhập> -> { password } (null nếu chưa lưu; chỉ với vai trò user)   POST tạo mới   PUT sửa (bỏ trống password = giữ nguyên)   DELETE ?username=
-import { sql, api, admin, hashPassword, goodPassword, seal, unseal, Fail } from '../lib/hub.js';
+import { sql, api, admin, allowed, hashPassword, goodPassword, seal, unseal, Fail } from '../lib/hub.js';
 
 function read(body) {
   const b = body || {}, username = String(b.username ?? '').trim().toLowerCase(), name = String(b.name ?? '').trim().slice(0, 80);
   if (!/^[a-z0-9][a-z0-9._-]{1,39}$/.test(username)) throw new Fail(400, 'username');
   if (!name || !['admin', 'user'].includes(b.role) || !Array.isArray(b.apps) || b.apps.length > 500 || b.apps.some(x => typeof x !== 'string' || x.length > 80)) throw new Fail(400, 'data');
-  return { username, name, role: b.role, apps: JSON.stringify(b.apps), active: b.active !== false };
+  return { username, name, role: b.role, apps: JSON.stringify(allowed(b.apps)), active: b.active !== false };
 }
 
 const param = (req, k) => new URL(req.url, 'http://hub').searchParams.get(k) || '';
@@ -42,6 +42,7 @@ export default api({
       sealed = CASE WHEN ${u.role} = 'user' THEN sealed END WHERE username = ${u.username} RETURNING username`;
     if (!rows.length) throw new Fail(404, 'gone');
     if (p) await sql`UPDATE admin_hub_users SET pass = ${await hashPassword(p)}, sealed = ${u.role === 'user' ? await seal(u.username, p) : null}, fails = 0, locked_until = NULL WHERE username = ${u.username}`;
+    if (p || !u.active) await sql`DELETE FROM admin_hub_tickets WHERE username = ${u.username}`;
     if (p || !u.active) await sql`DELETE FROM admin_hub_sessions WHERE username = ${u.username} AND token <> ${me.token || ''}`;
     return { ok: true };
   },
@@ -49,6 +50,7 @@ export default api({
     const me = await admin(req), username = param(req, 'username');
     if (username === me.username) throw new Fail(400, 'self');
     await sql`DELETE FROM admin_hub_users WHERE username = ${username}`;
+    if (username) await sql`DELETE FROM admin_hub_tickets WHERE username = ${username}`;
     return { ok: true };
   },
 });
