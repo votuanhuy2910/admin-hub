@@ -56,6 +56,23 @@ export async function newSession(username) {
   return token;
 }
 
+const DUMMY = '00'.repeat(16) + ':' + '00'.repeat(32);
+
+// Sai 10 lần liên tiếp thì khóa thử trong 5 phút.
+export async function verifyLogin(name, password) {
+  if (typeof name !== 'string' || typeof password !== 'string' || password.length > 200) throw new Fail(401, 'login');
+  const username = name.trim().toLowerCase();
+  const [u] = await sql`SELECT username, name, role, pass, active, coalesce(locked_until > now(), false) AS locked FROM admin_hub_users WHERE username = ${username}`;
+  if (u?.locked) throw new Fail(429, 'locked');
+  if (!await checkPassword(password, u?.pass || DUMMY) || !u) { // tên không tồn tại vẫn tính toán như thật để không lộ tên nào có thật
+    if (u) await sql`UPDATE admin_hub_users SET fails = fails + 1, locked_until = CASE WHEN fails + 1 >= 10 THEN now() + interval '5 minutes' END WHERE username = ${username}`;
+    throw new Fail(401, 'login');
+  }
+  if (!u.active) throw new Fail(403, 'inactive');
+  await sql`UPDATE admin_hub_users SET fails = 0, locked_until = NULL WHERE username = ${username}`;
+  return u;
+}
+
 /* ---------- đăng nhập chung cho các ứng dụng ----------
    sso: ứng dụng nhận vé tại /api/hub-login; levels: có hai mức chỉ xem / được sửa; adminOnly: không giao cho người dùng.
    Quyền sửa lưu trong danh sách ứng dụng được giao dưới dạng '<mã>:edit', bên cạnh '<mã>'. */
