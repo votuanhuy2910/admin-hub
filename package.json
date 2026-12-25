@@ -1,7 +1,7 @@
 {
   "name": "ueh-admin-hub",
   "productName": "UEH Admin Hub",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Mở và quản lý các ứng dụng nhỏ trong một cửa sổ",
   "author": "UEH",
   "private": true,
