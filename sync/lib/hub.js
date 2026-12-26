@@ -76,7 +76,7 @@ export async function verifyLogin(name, password) {
 /* ---------- đăng nhập chung cho các ứng dụng ----------
    sso: ứng dụng nhận vé tại /api/hub-login; levels: có hai mức chỉ xem / được sửa; adminOnly: không giao cho người dùng.
    Quyền sửa lưu trong danh sách ứng dụng được giao dưới dạng '<mã>:edit', bên cạnh '<mã>'. */
-export const LINKS = { sso: ['knowledge-chat', 'quy-trinh', 'lich-truc'], levels: ['quy-trinh'], adminOnly: ['lich-truc'] };
+export const LINKS = { sso: ['knowledge-chat', 'quy-trinh', 'lich-truc', 'van-phong-pham'], levels: ['quy-trinh', 'van-phong-pham'], adminOnly: ['lich-truc'] };
 export const allowed = apps => apps.filter(id => !LINKS.adminOnly.includes(id.split(':')[0]));
 
 // Quyền hiện tại của một tài khoản với một ứng dụng, null nếu không có. username rỗng là chủ Hub.
