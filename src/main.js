@@ -8,7 +8,7 @@ const DEFAULT_APPS = clean(require('./apps.json'));
 // Mục cố định ở cột trái: không nằm trong danh sách ứng dụng nên không có ô, không ẩn, không đồng bộ.
 const ABOUT = { id: 'about', name: 'About', url: 'https://portfolio-vth.vercel.app/', repo: 'https://github.com/votuanhuy2910/portfolio' };
 
-const SIDE = 248, TOP = 48;
+const TOP = 48, side = () => config.small ? 64 : 248; // bề rộng cột trái, khớp với shell.css
 let win, config, active = null, quitting = false;
 let update = '', installing = false; // update: phiên bản mới đã tải xong, chờ cài
 let downloading = ''; // chữ hiện ở cột trái trong lúc tải bản mới
@@ -21,7 +21,7 @@ function loadConfig() {
   try {
     const c = JSON.parse(fs.readFileSync(file(), 'utf8'));
     if (!Array.isArray(c.apps)) throw new Error('apps');
-    return { bounds: c.bounds, maximized: !!c.maximized, tried: c.tried, gate: !!c.gate,
+    return { bounds: c.bounds, maximized: !!c.maximized, tried: c.tried, gate: !!c.gate, small: !!c.small,
       sync: c.sync?.url && c.sync.secret ? { ...c.sync, user: c.sync.user || OWNER } : null, apps: clean(c.apps) };
   } catch (e) {
     if (e.code !== 'ENOENT') { try { fs.copyFileSync(file(), file() + '.loi-' + Date.now()); } catch { /* giữ mặc định */ } }
@@ -39,7 +39,7 @@ const find = id => id === ABOUT.id ? ABOUT : config.apps.find(a => a.id === id);
 function push() {
   if (!win || win.isDestroyed()) return;
   win.webContents.send('state', {
-    version: app.getVersion(), apps: config.apps, active, status, update, downloading,
+    version: app.getVersion(), apps: config.apps, active, status, update, downloading, small: !!config.small,
     sync: { on: !!config.sync, state: syncState, at: syncAt, user: config.sync?.user, links: config.sync?.links }, gate: gated(), admin: !gated() && !isUser(),
     tabs: [...views].map(([id, v]) => ({ id, name: (find(id) || v.app).name, state: v.state, error: v.error })),
   });
@@ -47,9 +47,9 @@ function push() {
 let modal = false; // đang mở hộp thoại: giấu trang ứng dụng, nếu không nó che mất hộp thoại
 function layout() {
   if (!win || win.isDestroyed()) return;
-  const { width, height } = win.getContentBounds();
+  const { width, height } = win.getContentBounds(), x = side();
   for (const [id, v] of views) {
-    v.view.setBounds({ x: SIDE, y: TOP, width: Math.max(0, width - SIDE), height: Math.max(0, height - TOP) });
+    v.view.setBounds({ x, y: TOP, width: Math.max(0, width - x), height: Math.max(0, height - TOP) });
     v.view.setVisible(id === active && v.state !== 'error' && !modal);
   }
 }
@@ -174,12 +174,12 @@ const checkAll = () => Promise.all([...config.apps.filter(a => !a.hidden), ABOUT
 /* ---------- đăng nhập và đồng bộ ----------
    config.sync = { url, secret, token, user, base, pins, links }
      secret: mật khẩu của chủ Hub, hoặc mã phiên (token = true) của tài khoản; đã mã hóa bằng tài khoản Windows
-     user:   { username, name, role, owner }; role 'user' chỉ xem được ứng dụng được giao, ghim lưu riêng ở pins
+     user:   { username, name, role, owner }; role: 'user' | 'admin' | 'super'; 'user' chỉ xem được ứng dụng được giao, ghim lưu riêng ở pins
      base:   danh sách ở lần đồng bộ trước (chỉ admin)
      links:  ứng dụng nào nối đăng nhập với Hub, có mức quyền, chỉ dành cho quản trị (LINKS ở sync/lib/hub.js)
    config.gate = true: phải đăng nhập mới dùng được Hub. Máy đã dùng từ trước 1.3 mà chưa bật đồng bộ thì không bị chặn. */
 const SYNC_URL = process.env.HUB_SYNC_URL || 'https://admin-hub-sync.vercel.app'; // biến môi trường chỉ để chạy thử
-const OWNER = { username: '', name: 'Chủ Hub', role: 'admin', owner: true };
+const OWNER = { username: '', name: 'Chủ Hub', role: 'super', owner: true };
 let syncState = '', syncAt = 0, syncJob = null, syncAgain = false; // syncState: '' | busy | ok | mã lỗi
 class SyncError extends Error {}
 const CODES = new Set(['password', 'setup', 'login', 'locked', 'inactive', 'session', 'forbidden', 'exists', 'gone', 'self', 'username', 'weak']);
@@ -349,6 +349,7 @@ const text = (v, n) => String(v ?? '').trim().slice(0, n);
 const ADMIN_ONLY = new Set(['hide', 'save', 'remove', 'code', 'users', 'userPassword', 'saveUser', 'removeUser']);
 const actions = {
   ready: () => push(),
+  side: () => { config.small = !config.small; saveConfig(); layout(); push(); }, // thu gọn hoặc mở rộng cột trái, nhớ riêng ở máy này
   open: id => openApp(id),
   home: () => show(null),
   close: id => closeApp(id),
@@ -417,6 +418,7 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([{
     label: 'Hub', submenu: [
       item('Trang chính', 'CmdOrCtrl+H', () => show(null)),
+      item('Thu gọn cột trái', 'CmdOrCtrl+B', () => { if (!gated()) actions.side(); }),
       item('Tải lại', 'F5', () => active && reload(active)),
       item('Tải lại', 'CmdOrCtrl+R', () => active && reload(active)),
       item('Đóng tab', 'CmdOrCtrl+W', () => active && closeApp(active)),

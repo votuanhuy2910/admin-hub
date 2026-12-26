@@ -56,6 +56,9 @@ export async function newSession(username) {
   return token;
 }
 
+// Vai trò: 'user' < 'admin' (Quản trị) < 'super' (Quản trị cấp cao). Chủ Hub luôn là 'super'.
+export const isAdmin = role => role === 'admin' || role === 'super';
+
 const DUMMY = '00'.repeat(16) + ':' + '00'.repeat(32);
 
 // Sai 10 lần liên tiếp thì khóa thử trong 5 phút.
@@ -89,7 +92,7 @@ export async function access(username, app) {
     FROM admin_hub_users WHERE username = ${username} AND active`;
   if (!u) return null;
   const apps = allowed(JSON.parse(u.apps));
-  const level = u.role === 'admin' ? 'admin' : !apps.includes(app) ? null : apps.includes(app + ':edit') ? 'edit' : 'view';
+  const level = isAdmin(u.role) ? 'admin' : !apps.includes(app) ? null : apps.includes(app + ':edit') ? 'edit' : 'view';
   return level && { user: { id: u.username + '-' + u.born, username: u.username, name: u.name }, level };
 }
 // kind: 'ticket' (60 giây, dùng một lần) hoặc 'grant' (7 ngày, ứng dụng giữ để hỏi lại quyền). Chỉ lưu bản băm.
@@ -118,7 +121,7 @@ export async function whoami(req) {
     let p = '';
     try { p = decodeURIComponent(String(given)); } catch { /* sai định dạng = sai mật khẩu */ }
     if (!timingSafeEqual(sha(p).digest(), sha(process.env.APP_PASSWORD).digest())) throw new Fail(401, 'password');
-    return { username: '', name: 'Chủ Hub', role: 'admin', owner: true };
+    return { username: '', name: 'Chủ Hub', role: 'super', owner: true };
   }
   const token = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];
   if (!token) throw new Fail(401, 'password');
@@ -132,7 +135,7 @@ export async function whoami(req) {
 }
 export async function admin(req) {
   const me = await whoami(req);
-  if (me.role !== 'admin') throw new Fail(403, 'forbidden');
+  if (!isAdmin(me.role)) throw new Fail(403, 'forbidden');
   return me;
 }
 export const publicUser = u => ({ username: u.username, name: u.name, role: u.role, owner: !!u.owner });

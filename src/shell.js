@@ -12,7 +12,7 @@ const ERR = {
   setup: 'Máy chủ chưa cài xong: cần nối Neon và đặt APP_PASSWORD trên Vercel, rồi Redeploy.',
   address: 'Địa chỉ này không phải máy chủ của Hub, hoặc máy chủ chưa lên bản mới.', offline: 'Không kết nối được. Kiểm tra mạng rồi thử lại.',
   store: 'Máy này không cất được mật khẩu an toàn nên chưa đăng nhập được.', tabs: 'Hãy lưu và đóng các ứng dụng đang mở rồi đăng nhập lại.',
-  exists: 'Tên đăng nhập này đã có người dùng.', gone: 'Tài khoản này không còn nữa.', self: 'Bạn không thể tự khóa, xóa hoặc hạ quyền chính mình.',
+  exists: 'Tên đăng nhập này đã có người dùng.', gone: 'Tài khoản này không còn nữa.', self: 'Bạn không thể tự khóa, xóa hoặc đổi vai trò của chính mình.', rank: 'Chỉ Quản trị cấp cao mới quản lý được tài khoản quản trị.',
   username: 'Tên đăng nhập cần 2 đến 40 ký tự, chỉ gồm chữ thường không dấu, số, dấu chấm, gạch ngang.', weak: 'Mật khẩu cần ít nhất 8 ký tự.',
 };
 const say = code => code ? ERR[code] || ERR.offline : '';
@@ -42,9 +42,12 @@ new MutationObserver(() => act('modal', !!document.querySelector('dialog[open]')
 let S = null, editing = null;
 
 const matches = a => { const q = norm($('q').value.trim()); return !q || norm(a.name + ' ' + (a.desc || '')).includes(q); };
+// Cột trái thu gọn: hai chữ đầu của tên thay cho cả tên
+const short = name => { const w = name.trim().split(/\s+/); return (w[1] ? w[0][0] + w[1][0] : name.slice(0, 2)).toUpperCase(); };
 const sideItem = (a, b = el('button')) => {
-  Object.assign(b, { onclick: () => act('open', a.id), className: S.active === a.id ? 'on' : '', title: a.desc || a.name });
-  b.replaceChildren(el('i', { className: 'dot ' + (S.status[a.id] || '') }), el('span', { textContent: a.name }));
+  Object.assign(b, { onclick: () => act('open', a.id), className: S.active === a.id ? 'on' : '', title: S.small ? a.name + (S.status[a.id] === 'down' ? ' · ' + STATUS.down : '') : a.desc || a.name });
+  b.setAttribute('aria-label', a.name);
+  b.replaceChildren(el('i', { className: 'dot ' + (S.status[a.id] || '') }), el('b', { textContent: short(a.name) }), el('span', { textContent: a.name }));
   if (S.active === a.id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   return b;
 };
@@ -65,22 +68,35 @@ function syncText() {
   return SYNC[S.sync.state] || 'Đã đồng bộ ' + new Date(S.sync.at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
 }
 function render() {
+  document.body.classList.toggle('small', S.small);
+  if (S.small) $('q').value = ''; // ô tìm bị giấu thì không được lọc ngầm
+  $('fold').title = (S.small ? 'Mở rộng' : 'Thu gọn') + ' cột trái (Ctrl+B)'; $('fold').setAttribute('aria-label', $('fold').title); $('fold').setAttribute('aria-expanded', !S.small);
   const shown = S.apps.filter(a => !a.hidden), hit = shown.filter(matches);
   const pinned = hit.filter(a => a.pinned), rest = hit.filter(a => !a.pinned);
   $('list').replaceChildren(
     ...(pinned.length ? [el('h3', { textContent: 'Đã ghim' }), ...pinned.map(a => sideItem(a)), ...(rest.length ? [el('h3', { textContent: 'Khác' })] : [])] : []),
     ...rest.map(a => sideItem(a)), ...(hit.length ? [] : [el('h3', { textContent: S.gate || !shown.length ? '' : 'Không tìm thấy ứng dụng' })]));
   sideItem({ id: 'about', name: 'About' }, $('about'));
-  $('ver').textContent = 'Phiên bản ' + S.version;
+  $('ver').textContent = (S.small ? '' : 'Phiên bản ') + S.version;
   $('upd').hidden = !S.update && !S.downloading; $('upd').disabled = !S.update;
-  $('upd').textContent = S.update ? `Cập nhật lên ${S.update}` : S.downloading;
-  $('upd').title = 'Hub sẽ đóng, cài bản mới rồi tự mở lại';
+  const news = S.update ? `Cập nhật lên ${S.update}` : S.downloading;
+  $('upd').textContent = !S.small ? news : S.update ? '↑' : '↓'; $('upd').setAttribute('aria-label', news);
+  $('upd').title = (S.small ? news + '. ' : '') + 'Hub sẽ đóng, cài bản mới rồi tự mở lại';
 
   $('syn').replaceChildren(el('i', { className: 'dot ' + (!S.sync.on || S.sync.state === 'busy' ? '' : S.sync.state === 'ok' ? 'ok' : 'down') }), el('span', { textContent: syncText() }));
-  $('syn').title = S.sync.user ? S.sync.user.name : 'Đăng nhập để dùng chung danh sách giữa các máy';
+  $('syn').setAttribute('aria-label', syncText());
+  $('syn').title = (S.small ? syncText() + ' · ' : '') + (!needLogin() ? 'Bấm để đồng bộ ngay' : 'Đăng nhập để dùng chung danh sách giữa các máy');
   $('syn').hidden = $('about').hidden = $('q').hidden = S.gate;
   $('usr').hidden = !S.sync.on || !S.admin; $('add').hidden = !S.admin;
-  if ($('sdlg').open && $('sdlg').dataset.view === 'me') accountText();
+  const u = S.sync.user;
+  $('me').hidden = !S.sync.on || !u || S.gate; if ($('me').hidden) meMenu(false);
+  if (u) {
+    const role = u.owner ? 'Toàn quyền' : ROLE[u.role], w = u.name.trim().split(/\s+/);
+    $('ava').querySelector('i').textContent = (w[0][0] + (w.length > 1 ? w.at(-1)[0] : '')).toUpperCase();
+    $('ava').querySelector('strong').textContent = u.name; $('ava').querySelector('small').textContent = role;
+    $('ava').title = u.name + ' · ' + role; $('ava').setAttribute('aria-label', 'Tài khoản: ' + $('ava').title);
+    $('spw').hidden = u.owner; // mật khẩu của chủ Hub đổi trên Vercel
+  }
   if ($('udlg').open && !S.admin) $('udlg').close();
 
   const name = id => S.tabs.find(t => t.id === id)?.name || '';
@@ -126,29 +142,28 @@ $('form').onsubmit = async e => {
 };
 /* đăng nhập, tài khoản của tôi */
 const needLogin = () => !S.sync.on || S.sync.state === 'password';
-function account(view) { // view: 'login' | 'me' | 'pass'
-  $('sform').hidden = view !== 'login'; $('pform').hidden = view !== 'pass'; $('sbar').hidden = view !== 'me';
+function account(view) { // view: 'login' | 'pass'
+  $('sform').hidden = view !== 'login'; $('pform').hidden = view !== 'pass';
   $('sform').reset(); $('pform').reset();
-  $('sdlg').dataset.view = view; accountText();
+  $('sh').textContent = view === 'login' ? 'Đăng nhập' : 'Đổi mật khẩu';
+  $('sinfo').textContent = view === 'login' ? 'Dùng tài khoản do Quản trị viên cấp.' : 'Các máy khác đang dùng tài khoản này sẽ phải đăng nhập lại.';
   if (!$('sdlg').open) $('sdlg').showModal();
 }
-function accountText() {
-  const u = S.sync.user, view = $('sdlg').dataset.view;
-  $('sh').textContent = view === 'login' ? 'Đăng nhập' : view === 'pass' ? 'Đổi mật khẩu' : u?.name || '';
-  $('sinfo').textContent = view === 'login' ? 'Dùng tài khoản do Quản trị viên cấp.' : view === 'pass' ? 'Các máy khác đang dùng tài khoản này sẽ phải đăng nhập lại.'
-    : u ? `${u.owner ? 'Đăng nhập bằng mật khẩu đồng bộ' : (u.role === 'admin' ? 'Quản trị' : 'Người dùng') + ' · ' + u.username}. ${syncText()}.` : '';
-  $('spw').hidden = !u || u.owner;
-}
-$('syn').onclick = () => account(needLogin() ? 'login' : 'me');
+// Menu của nút avatar, nằm gọn trong cột trái vì trang ứng dụng luôn đè lên phần giữa cửa sổ
+function meMenu(open) { $('memenu').hidden = !open; $('ava').setAttribute('aria-expanded', open); }
+$('ava').onclick = () => { meMenu($('memenu').hidden); $('memenu').querySelector('button:not([hidden])')?.focus(); };
+document.addEventListener('click', e => { if (!e.target.closest('#ava')) meMenu(false); });
+$('me').onkeydown = e => { if (e.key === 'Escape' && !$('memenu').hidden) { meMenu(false); $('ava').focus(); } };
+window.addEventListener('blur', () => meMenu(false)); // bấm sang trang ứng dụng
+$('syn').onclick = () => needLogin() ? account('login') : act('syncNow');
 for (const b of document.querySelectorAll('.shut')) b.onclick = () => b.closest('dialog').close();
-$('snow').onclick = () => act('syncNow');
 $('sout').onclick = async () => {
   const lost = await act('signOutCheck');
-  if (await notice('ask', 'Đăng xuất khỏi Hub?', (lost ? 'Danh sách chưa gửi được lên máy chủ. Thay đổi gần đây ở máy này sẽ mất. ' : '') + 'Lần sau bạn cần đăng nhập lại để dùng Hub trên máy này.', { ok: 'Đăng xuất', no: 'Hủy' })) { $('sdlg').close(); act('signOut'); }
+  if (await notice('ask', 'Đăng xuất khỏi Hub?', (lost ? 'Danh sách chưa gửi được lên máy chủ. Thay đổi gần đây ở máy này sẽ mất. ' : '') + 'Lần sau bạn cần đăng nhập lại để dùng Hub trên máy này.', { ok: 'Đăng xuất', no: 'Hủy' })) act('signOut');
 };
 $('spw').onclick = () => S.admin ? account('pass') : contactAdmin(); // người dùng không tự đổi, quản trị cấp lại
 $('forgot').onclick = contactAdmin;
-$('pback').onclick = () => account('me');
+$('pback').onclick = () => $('sdlg').close();
 $('sform').onsubmit = async e => {
   e.preventDefault();
   $('sgo').disabled = true; $('sgo').textContent = 'Đang đăng nhập…';
@@ -161,10 +176,15 @@ $('pform').onsubmit = async e => {
   e.preventDefault();
   const err = await act('changePassword', Object.fromEntries(new FormData(e.target)));
   if (err) return fail('Chưa đổi được mật khẩu', err);
-  account('me'); good('Đã đổi mật khẩu');
+  $('sdlg').close(); good('Đã đổi mật khẩu');
 };
 
 /* quản lý người dùng */
+const ROLE = { super: 'Quản trị cấp cao', admin: 'Quản trị', user: 'Người dùng' };
+// Quản trị chỉ sửa được người dùng và chính mình; máy chủ cũng kiểm tra như vậy (sync/api/users.js)
+const isTop = () => S.sync.user?.owner || S.sync.user?.role === 'super';
+const isMe = u => !!u && !S.sync.user?.owner && u.username === S.sync.user?.username;
+const canEdit = u => isTop() || u.role === 'user' || isMe(u);
 const links = (kind, id) => !!S.sync.links?.[kind].includes(id);
 let users = [], who = null; // who: tài khoản đang sửa, null khi thêm mới
 function usersView(form) {
@@ -195,14 +215,15 @@ async function openUsers() {
   $('ulist').replaceChildren(...users.map(u => {
     const n = u.apps.filter(id => S.apps.some(a => a.id === id)).length;
     return el('div', { className: 'urow' }, el('div', {}, el('b', { textContent: u.name }),
-      el('span', { textContent: `${u.username} · ${u.role === 'admin' ? 'Quản trị' : n + ' ứng dụng'}${u.active ? '' : ' · Đang khóa'}` })), 
-      el('div', { className: 'row' }, ...(u.role === 'user' ? [showPassword(u)] : []), el('button', { textContent: 'Sửa', onclick: () => editUser(u) })));
+      el('span', { textContent: `${u.username} · ${u.role === 'user' ? n + ' ứng dụng' : ROLE[u.role]}${u.active ? '' : ' · Đang khóa'}` })), 
+      el('div', { className: 'row' }, ...(u.role === 'user' ? [showPassword(u)] : []), ...(canEdit(u) ? [el('button', { textContent: 'Sửa', onclick: () => editUser(u) })] : [])));
   }), ...(users.length ? [] : [el('p', { className: 'muted', textContent: 'Chưa có tài khoản nào. Thêm người dùng rồi gửi họ tên đăng nhập và mật khẩu.' })]));
 }
 function editUser(u) {
   who = u; usersView(true);
   const f = $('uform').elements; $('uform').reset();
   f.name.value = u?.name || ''; f.username.value = u?.username || ''; f.username.readOnly = !!u; f.role.value = u?.role || 'user'; f.off.checked = !!u && !u.active;
+  f.role.disabled = !isTop() || isMe(u); // không ai tự đổi vai trò của mình
   f.password.required = !u; $('upl').textContent = u ? 'Đặt lại mật khẩu (để trống nếu giữ nguyên)' : 'Mật khẩu ban đầu (ít nhất 8 ký tự)';
   $('uapps').querySelector('div').replaceChildren(...S.apps.filter(a => !links('adminOnly', a.id)).map(a => {
     const box = el('label', { className: 'tick' }, el('input', { type: 'checkbox', name: 'app', value: a.id, checked: !!u?.apps.includes(a.id) }), a.name);
@@ -213,12 +234,12 @@ function editUser(u) {
     const input = box.firstChild; level.hidden = !input.checked; input.onchange = () => { level.hidden = !input.checked; };
     return el('div', { className: 'lv' }, box, level);
   }));
-  $('uapps').hidden = f.role.value === 'admin'; $('udel').hidden = !u;
+  $('uapps').hidden = f.role.value !== 'user'; $('udel').hidden = !u || isMe(u);
 }
 $('usr').onclick = openUsers;
 $('uadd').onclick = () => editUser(null);
 $('uback').onclick = openUsers;
-$('uform').elements.role.onchange = e => { $('uapps').hidden = e.target.value === 'admin'; };
+$('uform').elements.role.onchange = e => { $('uapps').hidden = e.target.value !== 'user'; };
 $('ugen').onclick = () => { // bỏ các ký tự dễ nhìn nhầm
   const c = 'abcdefghjkmnpqrstuvwxyz23456789'; $('upass').value = [...crypto.getRandomValues(new Uint32Array(12))].map(n => c[n % c.length]).join('');
 };
