@@ -1,7 +1,7 @@
 // Danh sách ứng dụng dùng chung của Admin Hub, lưu thành một bản ghi trên Neon.
 //   GET  -> { version, apps, me, links }    links: xem LINKS ở lib/hub.js; apps = null khi chưa có danh sách nào; user chỉ nhận ứng dụng được giao
 //   PUT  { version, apps }           chỉ admin; chỉ ghi khi version còn khớp, lệch thì trả 409 kèm bản hiện tại
-import { sql, api, admin, whoami, publicUser, allowed, LINKS, Fail } from '../lib/hub.js';
+import { sql, api, admin, whoami, publicUser, allowed, isAdmin, LINKS, Fail } from '../lib/hub.js';
 
 const MAX = 500_000;
 const valid = apps => Array.isArray(apps) && apps.every(a => a && typeof a.id === 'string' && a.id
@@ -15,7 +15,7 @@ async function current() {
 export default api({
   GET: async req => {
     const me = await whoami(req), now = await current();
-    if (me.role !== 'admin') { // ghim và ẩn là của admin; link mã nguồn không cần cho user
+    if (!isAdmin(me.role)) { // ghim và ẩn là của admin; link mã nguồn không cần cho user
       const mine = allowed(me.apps);
       now.apps = (now.apps || []).filter(a => mine.includes(a.id)).map(({ id, name, url, desc }) => ({ id, name, url, desc }));
     }

@@ -20,7 +20,8 @@ Danh sách ứng dụng, ghim và ẩn được lưu trên Neon qua `sync/api/ap
 Hub đồng bộ khi mở, khi quay lại cửa sổ, khi bạn đổi danh sách và mỗi 10 phút. Mất mạng thì dùng danh sách lần trước và gửi thay đổi sau. Đăng nhập trong từng ứng dụng không được đồng bộ.
 
 ## Phân quyền
-- **Chủ Hub** (`APP_PASSWORD`) và **Quản trị**: thấy tất cả, sửa danh sách, quản lý tài khoản ở nút **Người dùng**.
+- **Quản trị cấp cao** và **Chủ Hub** (`APP_PASSWORD`): thấy tất cả, sửa danh sách, quản lý mọi tài khoản ở nút **Người dùng**, kể cả tài khoản quản trị.
+- **Quản trị**: như trên, nhưng chỉ quản lý được tài khoản **Người dùng** và mật khẩu của chính mình. Trong các ứng dụng, hai mức quản trị có quyền như nhau.
 - **Người dùng**: chỉ thấy ứng dụng được giao, ghim cho riêng mình, không sửa được danh sách.
 
 Với ứng dụng chưa nối đăng nhập, quyền ở đây chỉ quyết định ứng dụng nào hiện trong Hub: ai biết link vẫn mở được bằng trình duyệt, nên ứng dụng đó phải tự có đăng nhập.
@@ -37,7 +38,7 @@ Mỗi tài khoản có kho đăng nhập web riêng trên máy. Khóa, xóa tài
 Mật khẩu của **Người dùng** do quản trị cấp: người dùng không tự đổi được, quản trị xem lại ở nút **Xem mật khẩu**. Mật khẩu này được lưu mã hóa bằng khóa lấy từ `APP_PASSWORD`; đổi `APP_PASSWORD` thì phải đặt lại mới xem được, còn đăng nhập vẫn bình thường. Mật khẩu của **Quản trị** không xem lại được, quản trị tự đổi.
 
 ## Phím tắt
-F5 tải lại · Ctrl+W đóng tab · Ctrl+Tab chuyển tab · Ctrl+H trang chính · Ctrl + / Ctrl - / Ctrl 0 cỡ chữ
+F5 tải lại · Ctrl+W đóng tab · Ctrl+Tab chuyển tab · Ctrl+H trang chính · Ctrl+B thu gọn cột trái · Ctrl + / Ctrl - / Ctrl 0 cỡ chữ
 
 ## Sửa và đóng gói
 ```
