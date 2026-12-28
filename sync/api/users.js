@@ -1,12 +1,12 @@
 // Quản lý người dùng, chỉ quản trị. Quản trị (admin) chỉ quản lý được tài khoản 'user' và tên, mật khẩu của chính mình;
-// chỉ quản trị cấp cao (super) và chủ Hub mới tạo, sửa, khóa, xóa được tài khoản quản trị hoặc đổi vai trò.
+// chỉ quản trị cấp cao (chủ Hub) mới tạo, sửa, khóa, xóa được tài khoản quản trị hoặc đổi vai trò.
 //   GET -> { users }   GET ?password=<tên đăng nhập> -> { password } (null nếu chưa lưu; chỉ với vai trò user)   POST tạo mới   PUT sửa (bỏ trống password = giữ nguyên)   DELETE ?username=
 import { sql, api, admin, allowed, hashPassword, goodPassword, seal, unseal, Fail } from '../lib/hub.js';
 
 function read(body) {
   const b = body || {}, username = String(b.username ?? '').trim().toLowerCase(), name = String(b.name ?? '').trim().slice(0, 80);
   if (!/^[a-z0-9][a-z0-9._-]{1,39}$/.test(username)) throw new Fail(400, 'username');
-  if (!name || !['super', 'admin', 'user'].includes(b.role) || !Array.isArray(b.apps) || b.apps.length > 500 || b.apps.some(x => typeof x !== 'string' || x.length > 80)) throw new Fail(400, 'data');
+  if (!name || !['admin', 'user'].includes(b.role) || !Array.isArray(b.apps) || b.apps.length > 500 || b.apps.some(x => typeof x !== 'string' || x.length > 80)) throw new Fail(400, 'data');
   return { username, name, role: b.role, apps: JSON.stringify(allowed(b.apps)), active: b.active !== false };
 }
 
@@ -30,7 +30,7 @@ export default api({
       return { password: u.role === 'user' && u.sealed ? await unseal(one, u.sealed) : null };
     }
     const rows = await sql`SELECT username, name, role, apps, active FROM admin_hub_users
-      ORDER BY CASE role WHEN 'super' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, name`;
+      ORDER BY role, name`;
     return { users: rows.map(u => ({ ...u, apps: JSON.parse(u.apps) })) };
   },
   POST: async req => {

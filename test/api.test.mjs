@@ -70,13 +70,13 @@ test('vé dùng một lần, đúng ứng dụng; mức quyền theo tài khoả
 });
 
 test('quản trị không đụng được tới tài khoản quản trị khác', async () => {
-  for (const [username, role] of [['sep', 'admin'], ['truong', 'super']]) await save('POST', { username, role, password: 'matkhau-' + username });
-  const sep = bearer((await login('sep', 'matkhau-sep')).token), truong = bearer((await login('truong', 'matkhau-truong')).token);
-  assert.equal((await save('PUT', { username: 'truong', role: 'super' }, sep)).error, 'rank');
+  for (const [username, role] of [['sep', 'admin'], ['truong', 'admin']]) await save('POST', { username, role, password: 'matkhau-' + username });
+  const sep = bearer((await login('sep', 'matkhau-sep')).token);
+  assert.equal((await save('PUT', { username: 'truong', role: 'admin' }, sep)).error, 'rank');
   assert.equal((await save('POST', { username: 'moi', role: 'admin' }, sep)).error, 'rank');
   assert.equal((await call('users?username=truong', 'DELETE', sep)).error, 'rank');
   assert.equal((await save('PUT', { username: 'sep', role: 'user' }, sep)).error, 'self');
-  assert.equal((await save('PUT', { username: 'sep', name: 'Sếp', role: 'admin', password: undefined }, truong)).status, 200);
+  assert.equal((await save('PUT', { username: 'sep', name: 'Sếp', role: 'admin', password: undefined }, owner())).status, 200);
 });
 
 test('quản trị đổi mật khẩu: phiên khác và giấy phép ứng dụng mất hiệu lực, người khác không bị ảnh hưởng', async () => {
@@ -145,6 +145,21 @@ test('đổi APP_PASSWORD: giấy phép của chủ Hub mất hiệu lực, củ
   assert.deepEqual(await call('apps', 'GET', owner()), { status: 503, error: 'setup', missing: ['DATABASE_URL', 'APP_PASSWORD'] });
 });
 
+test('chủ Hub là quản trị cấp cao duy nhất', async () => {
+  await redeploy();
+  assert.equal((await save('POST', { username: 'cao', role: 'super', password: 'matkhau-cao' })).error, 'data');
+  await save('POST', { username: 'cao', role: 'admin', password: 'matkhau-cao' });
+  assert.equal((await save('PUT', { username: 'cao', role: 'super', password: undefined })).error, 'data');
+  // tài khoản cấp cao tạo từ bản cũ trở về Quản trị, vẫn đăng nhập được
+  await sql("UPDATE admin_hub_users SET role = 'super' WHERE username = 'cao'");
+  await redeploy();
+  const cao = await login('cao', 'matkhau-cao');
+  assert.equal(cao.user.role, 'admin');
+  const { users } = await call('users', 'GET', bearer(cao.token));
+  assert(users.every(u => u.role !== 'super' && u.username));
+  assert.equal((await save('POST', { username: 'cao2', role: 'admin', password: 'matkhau-cao' }, bearer(cao.token))).error, 'rank');
+});
+
 test('sửa người dùng từ Knowledge Chat: bằng giấy phép quản trị hoặc khóa chung, chỉ với tài khoản người dùng', async () => {
   await redeploy();
   const app = 'knowledge-chat', key = 'k'.repeat(40), edit = o => call('app-users', 'POST', {}, { app, ...o });
@@ -174,6 +189,14 @@ test('sửa người dùng từ Knowledge Chat: bằng giấy phép quản trị
   assert.equal((await edit({ id: 'binh-1', name: 'X', grant: g.ql })).error, 'gone');
   assert.equal((await edit({ id: id.ql, name: 'X', grant: g.ql })).error, 'rank');
   assert.equal((await edit({ id: id.chi, name: 'X', grant: g.ql })).error, 'unassigned');
+
+  // chủ Hub sửa được cả quản trị; mật khẩu quản trị không xem lại được
+  const top = await grant(owner(), app);
+  assert.equal((await edit({ id: id.ql, name: 'Quản lý', password: 'matkhau-ql2', grant: top })).name, 'Quản lý');
+  assert.equal((await login('ql', 'matkhau-ql2')).user.role, 'admin');
+  assert.equal((await call('users?password=ql', 'GET', owner())).password, null);
+  assert.equal((await sql("SELECT sealed FROM admin_hub_users WHERE username = 'ql'"))[0].sealed, null);
+  assert.equal((await edit({ id: 'owner', name: 'X', grant: top })).error, 'gone');
 
   // quản trị của website, qua khóa chung
   process.env.HUB_ADMIN_KEY = 'ngan';

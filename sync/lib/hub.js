@@ -17,6 +17,8 @@ const init = () => ready ??= (async () => {
     username text PRIMARY KEY, name text NOT NULL, role text NOT NULL, apps text NOT NULL DEFAULT '[]', pass text NOT NULL,
     active boolean NOT NULL DEFAULT true, fails int NOT NULL DEFAULT 0, locked_until timestamptz, created timestamptz NOT NULL DEFAULT now())`;
   await sql`ALTER TABLE admin_hub_users ADD COLUMN IF NOT EXISTS sealed text`;
+  // Hub 1.6 đến 1.7.0 tạo được nhiều tài khoản cấp cao; nay chỉ chủ Hub là cấp cao nên các tài khoản đó về Quản trị
+  await sql`UPDATE admin_hub_users SET role = 'admin' WHERE role = 'super'`;
   await sql`CREATE TABLE IF NOT EXISTS admin_hub_sessions (
     token text PRIMARY KEY, username text NOT NULL REFERENCES admin_hub_users(username) ON DELETE CASCADE, expires timestamptz NOT NULL)`;
   await sql`CREATE TABLE IF NOT EXISTS admin_hub_tickets (
@@ -61,7 +63,8 @@ export async function newSession(username) {
   return token;
 }
 
-// Vai trò: 'user' < 'admin' (Quản trị) < 'super' (Quản trị cấp cao). Chủ Hub luôn là 'super'.
+// Vai trò: 'user' < 'admin' (Quản trị) < 'super' (Quản trị cấp cao). 'super' chỉ có một: chủ Hub, đăng nhập bằng APP_PASSWORD,
+// không nằm trong admin_hub_users và không cấp được cho tài khoản khác.
 export const isAdmin = role => role === 'admin' || role === 'super';
 
 const DUMMY = '00'.repeat(16) + ':' + '00'.repeat(32);

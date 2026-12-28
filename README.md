@@ -20,8 +20,8 @@ Danh sách ứng dụng, ghim và ẩn được lưu trên Neon qua `sync/api/ap
 Hub đồng bộ khi mở, khi quay lại cửa sổ, khi bạn đổi danh sách và mỗi 10 phút. Mất mạng thì dùng danh sách lần trước và gửi thay đổi sau. Đăng nhập trong từng ứng dụng không được đồng bộ.
 
 ## Phân quyền
-- **Quản trị cấp cao** và **Chủ Hub** (`APP_PASSWORD`): thấy tất cả, sửa danh sách, quản lý mọi tài khoản ở nút **Người dùng**, kể cả tài khoản quản trị.
-- **Quản trị**: như trên, nhưng chỉ quản lý được tài khoản **Người dùng** và mật khẩu của chính mình. Trong các ứng dụng, hai mức quản trị có quyền như nhau.
+- **Quản trị cấp cao**: chỉ có một, là **Chủ Hub** (đăng nhập bằng `APP_PASSWORD`), không hiện trong danh sách người dùng. Thấy tất cả, sửa danh sách, quản lý mọi tài khoản ở nút **Người dùng**, kể cả tài khoản quản trị.
+- **Quản trị**: như trên, nhưng chỉ quản lý được tài khoản **Người dùng** và mật khẩu của chính mình. Thấy các Quản trị khác nhưng không sửa được. Trong các ứng dụng, hai mức quản trị có quyền như nhau, trừ Knowledge Chat: ở đó chỉ Chủ Hub quản lý được tài khoản quản trị.
 - **Người dùng**: chỉ thấy ứng dụng được giao, ghim cho riêng mình, không sửa được danh sách.
 
 Với ứng dụng chưa nối đăng nhập, quyền ở đây chỉ quyết định ứng dụng nào hiện trong Hub: ai biết link vẫn mở được bằng trình duyệt, nên ứng dụng đó phải tự có đăng nhập.
@@ -35,7 +35,7 @@ Nối thêm một ứng dụng:
 
 Vé đăng nhập chỉ được gửi tới địa chỉ trong `HOMES`, nên không sửa được địa chỉ của các ứng dụng này trong Hub. Đổi tên miền thì sửa ở `HOMES`.
 
-Quản trị viên của Knowledge Chat sửa được họ tên, mật khẩu của **Người dùng** Hub ngay trong Chat (`sync/api/app-users.js`); thay đổi lưu về Hub nên áp dụng cho mọi ứng dụng. Vai trò, quyền và tài khoản quản trị vẫn sửa ở Hub. Người mở Chat từ Hub thì xét quyền theo tài khoản Hub. Quản trị viên dùng tài khoản riêng của website Chat thì cần khóa chung: đặt biến `HUB_ADMIN_KEY` **giống nhau** ở hai dự án Vercel (máy chủ Hub và Knowledge Chat), từ 32 ký tự, rồi Redeploy cả hai. Xóa biến này là tắt.
+Quản trị viên của Knowledge Chat sửa được họ tên, mật khẩu của **Người dùng** Hub (Chủ Hub thì cả **Quản trị**) ngay trong Chat (`sync/api/app-users.js`); thay đổi lưu về Hub nên áp dụng cho mọi ứng dụng. Vai trò và quyền vẫn sửa ở Hub. Người mở Chat từ Hub thì xét quyền theo tài khoản Hub. Quản trị viên dùng tài khoản riêng của website Chat thì cần khóa chung: đặt biến `HUB_ADMIN_KEY` **giống nhau** ở hai dự án Vercel (máy chủ Hub và Knowledge Chat), từ 32 ký tự, rồi Redeploy cả hai. Xóa biến này là tắt.
 
 Quản trị đổi mật khẩu của mình, hoặc đổi `APP_PASSWORD`, thì các ứng dụng đang mở bằng tài khoản đó phải mở lại từ Hub. Từ một mạng, thử sai `APP_PASSWORD` 10 lần thì bị khóa thử 5 phút.
 

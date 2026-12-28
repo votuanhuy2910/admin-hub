@@ -12,7 +12,7 @@ const ERR = {
   setup: 'Máy chủ chưa cài xong: cần nối Neon và đặt APP_PASSWORD trên Vercel, rồi Redeploy.',
   address: 'Địa chỉ này không phải máy chủ của Hub, hoặc máy chủ chưa lên bản mới.', offline: 'Không kết nối được. Kiểm tra mạng rồi thử lại.',
   store: 'Máy này không cất được mật khẩu an toàn nên chưa đăng nhập được.', tabs: 'Hãy lưu và đóng các ứng dụng đang mở rồi đăng nhập lại.',
-  exists: 'Tên đăng nhập này đã có người dùng.', gone: 'Tài khoản này không còn nữa.', self: 'Bạn không thể tự khóa, xóa hoặc đổi vai trò của chính mình.', rank: 'Chỉ Quản trị cấp cao mới quản lý được tài khoản quản trị.',
+  exists: 'Tên đăng nhập này đã có người dùng.', gone: 'Tài khoản này không còn nữa.', self: 'Bạn không thể tự khóa, xóa hoặc đổi vai trò của chính mình.', rank: 'Chỉ Quản trị cấp cao (Chủ Hub) mới quản lý được tài khoản quản trị.',
   username: 'Tên đăng nhập cần 2 đến 40 ký tự, chỉ gồm chữ thường không dấu, số, dấu chấm, gạch ngang.', weak: 'Mật khẩu cần ít nhất 8 ký tự.',
 };
 const say = code => code ? ERR[code] || ERR.offline : '';
@@ -104,7 +104,7 @@ function render() {
   const u = S.sync.user;
   $('me').hidden = !S.sync.on || !u || S.gate; if ($('me').hidden) meMenu(false);
   if (u) {
-    const role = u.owner ? 'Toàn quyền' : ROLE[u.role];
+    const role = ROLE[u.role];
     $('ava').querySelector('i').textContent = initials(u.name);
     $('ava').querySelector('strong').textContent = u.name; $('ava').querySelector('small').textContent = role;
     $('ava').title = u.name + ' · ' + role; $('ava').setAttribute('aria-label', 'Tài khoản: ' + $('ava').title);
@@ -201,7 +201,7 @@ $('pform').onsubmit = async e => {
 /* quản lý người dùng */
 const ROLE = { super: 'Quản trị cấp cao', admin: 'Quản trị', user: 'Người dùng' };
 // Quản trị chỉ sửa được người dùng và chính mình; máy chủ cũng kiểm tra như vậy (sync/api/users.js)
-const isTop = () => S.sync.user?.owner || S.sync.user?.role === 'super';
+const isTop = () => !!S.sync.user?.owner; // Quản trị cấp cao chỉ có một: chủ Hub
 const isMe = u => !!u && !S.sync.user?.owner && u.username === S.sync.user?.username;
 const canEdit = u => isTop() || u.role === 'user' || isMe(u);
 const links = (kind, id) => !!S.sync.links?.[kind].includes(id);
