@@ -39,7 +39,7 @@ const find = id => id === ABOUT.id ? ABOUT : config.apps.find(a => a.id === id);
 function push() {
   if (!win || win.isDestroyed()) return;
   win.webContents.send('state', {
-    version: app.getVersion(), apps: config.apps, active, status, update, downloading, small: !!config.small,
+    version: app.getVersion(), phase, apps: config.apps, active, status, update, downloading, small: !!config.small,
     sync: { on: !!config.sync, state: syncState, at: syncAt, user: config.sync?.user, links: config.sync?.links }, gate: gated(), admin: !gated() && !isUser(),
     tabs: [...views].map(([id, v]) => ({ id, name: (find(id) || v.app).name, state: v.state, error: v.error })),
   });
@@ -347,7 +347,7 @@ function watchUpdates() {
 
 /* ---------- lệnh từ giao diện ---------- */
 const text = (v, n) => String(v ?? '').trim().slice(0, n);
-const ADMIN_ONLY = new Set(['hide', 'save', 'remove', 'code', 'users', 'userPassword', 'saveUser', 'removeUser']);
+const ADMIN_ONLY = new Set(['hide', 'save', 'remove', 'code', 'users', 'log', 'userPassword', 'saveUser', 'removeUser']);
 const actions = {
   ready: () => push(),
   side: () => { config.small = !config.small; saveConfig(); layout(); push(); }, // thu gọn hoặc mở rộng cột trái, nhớ riêng ở máy này
@@ -386,7 +386,10 @@ const actions = {
     closeApp(id); config.apps = config.apps.filter(x => x.id !== id); delete status[id]; changed();
   },
   syncNow: () => { sync(); },
-  modal: on => { modal = !!on; layout(); },
+  modal: on => {
+    const was = modal; modal = !!on; layout();
+    if (was && !modal && active) views.get(active).view.webContents.focus(); // gõ tiếp được ngay trong ứng dụng
+  },
   signOutCheck: async () => { if (isUser()) return false; await sync(); return syncState !== 'ok'; }, // true: còn thay đổi chưa gửi
   signOut: () => signOut(),
   // Trả về '' khi được, hoặc mã lỗi để giao diện giải thích.
@@ -398,6 +401,10 @@ const actions = {
     try { await call(s.url, credentials(s), 'login', 'PUT', { password: String(d?.password ?? ''), next: String(d?.next ?? '') }); return ''; } catch (e) { return e.message; }
   },
   users: () => manage('users'),
+  log: d => {
+    if (!config.sync?.user.owner) return { error: 'forbidden' };
+    return manage('log?' + new URLSearchParams({ kind: text(d?.kind, 10), ...(d?.before && { before: text(d.before, 12) }) }));
+  },
   userPassword: name => manage('users?password=' + encodeURIComponent(text(name, 80))),
   saveUser: async d => {
     const r = await manage('users', d.create ? 'POST' : 'PUT', { username: text(d.username, 80), name: text(d.name, 80), role: d.role, apps: d.apps, active: d.active, password: d.password || undefined });
@@ -420,6 +427,7 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([{
     label: 'Hub', submenu: [
       item('Trang chính', 'CmdOrCtrl+H', () => show(null)),
+      item('Tìm nhanh', 'CmdOrCtrl+K', () => { if (!gated()) { win.webContents.focus(); win.webContents.send('find'); } }),
       item('Thu gọn cột trái', 'CmdOrCtrl+B', () => { if (!gated()) actions.side(); }),
       item('Tải lại', 'F5', () => active && reload(active)),
       item('Tải lại', 'CmdOrCtrl+R', () => active && reload(active)),
@@ -432,14 +440,17 @@ function buildMenu() {
 }
 
 /* ---------- khởi động ---------- */
-// Nền sáng ban ngày, nền tối ban đêm theo giờ của máy, không theo cài đặt của Windows. Các ứng dụng mở trong Hub có nền tối
-// theo hệ thống (prefers-color-scheme) cũng đổi theo.
-const DAY = [6, 18]; // sáng từ 6:00 đến trước 18:00
+// Nền sáng buổi sáng, nền kem ấm buổi chiều, nền tối ban đêm theo giờ của máy, không theo cài đặt của Windows.
+// Các ứng dụng mở trong Hub chỉ biết sáng hoặc tối (prefers-color-scheme): buổi chiều vẫn là sáng.
+const DAY = [6, 12, 18]; // sáng từ 6:00, chiều từ 12:00 (khớp lời chào ở welcome.js), tối từ 18:00
+const BACK = { sang: '#fafbfb', chieu: '#fbf4e8', toi: '#0f1516' }; // khớp với --bg ở shell.css
+let phase = '';
 function daylight() {
-  const h = new Date().getHours(), theme = h >= DAY[0] && h < DAY[1] ? 'light' : 'dark';
-  if (nativeTheme.themeSource === theme) return;
-  nativeTheme.themeSource = theme;
-  win?.setBackgroundColor(theme === 'dark' ? '#0f1516' : '#fafbfb');
+  const h = new Date().getHours(), now = h < DAY[0] || h >= DAY[2] ? 'toi' : h < DAY[1] ? 'sang' : 'chieu';
+  if (phase === now) return;
+  phase = now;
+  nativeTheme.themeSource = now === 'toi' ? 'dark' : 'light';
+  if (win) { win.setBackgroundColor(BACK[now]); push(); }
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -453,7 +464,7 @@ else {
     const b = config.bounds || {};
     win = new BrowserWindow({
       width: b.width || 1360, height: b.height || 860, minWidth: 900, minHeight: 560,
-      title: 'UEH Admin Hub', icon: path.join(__dirname, 'icon.png'), backgroundColor: nativeTheme.themeSource === 'dark' ? '#0f1516' : '#fafbfb', show: false,
+      title: 'UEH Admin Hub', icon: path.join(__dirname, 'icon.png'), backgroundColor: BACK[phase], show: false,
       webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true },
     });
     buildMenu();

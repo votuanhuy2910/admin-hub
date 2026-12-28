@@ -60,7 +60,28 @@ test('trang không mở được thì báo và thử lại được; mở lại 
   await act(x, 'hide', 'quy-trinh'); await state(x, () => document.querySelectorAll('.card').length === 7);
 });
 
-test('nền sáng ban ngày, nền tối ban đêm; ứng dụng đang mở đổi theo mà không tải lại', async () => {
+test('Ctrl+K tìm nhanh, kể cả khi đang ở trong một ứng dụng', async () => {
+  const visible = async () => (await views(x)).filter(v => v.visible).map(v => v.title).join();
+  const press = () => x.app.evaluate(({ Menu }) => Menu.getApplicationMenu().items[0].submenu.items.find(i => i.accelerator === 'CmdOrCtrl+K').click());
+  const picked = () => x.w.locator('#klist [aria-selected=true] span').textContent();
+  await openCard(x, 'Thử'); await title(x, 'trang thu');
+  await press(); await x.w.waitForSelector('#kdlg[open]'); await x.w.waitForTimeout(200); assert.equal(await visible(), '');
+  assert.equal(await x.w.evaluate(() => document.activeElement.id), 'kq'); assert.equal(await picked(), 'Thử'); await shot(x, 'tim-nhanh');
+  assert.equal(await x.w.locator('#klist small', { hasText: 'Đang mở' }).count(), 1);
+  assert.equal(await x.w.locator('#klist', { hasText: 'Nhật ký' }).count(), 0); // chưa đăng nhập nên không có mục quản trị
+  for (const [q, name] of [['vpp', 'Văn phòng phẩm'], ['lich truc', 'Lịch trực'], ['ngành', 'Khám phá'], ['abo', 'About'], ['trang ch', 'Trang chính']]) { await x.w.fill('#kq', q); assert.match(await picked(), new RegExp(name), q); }
+  await x.w.fill('#kq', 'zzz'); assert.match(await x.w.textContent('#klist'), /Không tìm thấy/); await x.w.press('#kq', 'Enter'); assert(await x.w.isVisible('#kdlg'));
+  await x.w.fill('#kq', ''); const n = await x.w.locator('#klist [role=option]').count();
+  await x.w.press('#kq', 'ArrowUp'); assert.equal(await x.w.locator('#k' + (n - 1)).getAttribute('aria-selected'), 'true'); await x.w.press('#kq', 'ArrowDown'); assert.equal(await picked(), 'Thử');
+  await x.w.press('#kq', 'Escape'); await x.w.waitForTimeout(400); assert.equal(await visible(), 'trang thu');
+  await press(); await x.w.fill('#kq', 'van phong'); await x.w.press('#kq', 'Enter'); await title(x, 'trang van-phong-pham'); await x.w.waitForTimeout(400); assert.equal(await visible(), 'trang van-phong-pham');
+  await press(); await press(); await x.w.waitForTimeout(300); assert(!await x.w.isVisible('#kdlg'));
+  await x.w.click('.brand'); await x.w.click('#add'); await press(); await x.w.waitForTimeout(200); assert(!await x.w.isVisible('#kdlg')); await x.w.click('#cancel');
+  await x.w.click('#fold'); await x.w.click('#find'); await x.w.waitForSelector('#kdlg[open]'); await shot(x, 'tim-nhanh-gon'); await x.w.press('#kq', 'Escape'); await x.w.click('#fold');
+  await act(x, 'close', 'van-phong-pham'); await x.w.locator('.tab .x').first().click(); await state(x, () => !S.tabs.length); assert.deepEqual(x.errors, []);
+});
+
+test('nền trắng buổi sáng, nền kem buổi chiều, nền tối ban đêm; ứng dụng đang mở đổi theo mà không tải lại', async () => {
   await openCard(x, 'Thử'); await title(x, 'trang thu'); await inPage(x, 'window.giu = 1');
   const ask = code => x.app.evaluate(({ BrowserWindow }, code) => BrowserWindow.getAllWindows()[0].contentView.children[0].webContents.executeJavaScript(code), code);
   const at = async (h, m = 0) => {
@@ -69,10 +90,13 @@ test('nền sáng ban ngày, nền tối ban đêm; ứng dụng đang mở đ�
       BrowserWindow.getAllWindows()[0].emit('focus');
     }, [h, m]);
     await x.w.waitForTimeout(300);
-    const hub = await x.w.evaluate(() => getComputedStyle(document.body).backgroundColor === 'rgb(15, 21, 22)' ? 'tối' : 'sáng');
+    const hub = await x.w.evaluate(() => ({ 'rgb(15, 21, 22)': 'tối', 'rgb(250, 251, 251)': 'sáng', 'rgb(251, 244, 232)': 'chiều' })[getComputedStyle(document.body).backgroundColor]);
     return [hub, await ask('matchMedia("(prefers-color-scheme: dark)").matches ? "tối" : "sáng"')];
   };
-  for (const [h, m, want] of [[5, 59, 'tối'], [6, 0, 'sáng'], [12, 0, 'sáng'], [17, 59, 'sáng'], [18, 0, 'tối'], [0, 0, 'tối']]) assert.deepEqual(await at(h, m), [want, want], h + ':' + m);
+  for (const [h, m, want] of [[5, 59, 'tối'], [6, 0, 'sáng'], [11, 59, 'sáng'], [12, 0, 'chiều'], [17, 59, 'chiều'], [18, 0, 'tối'], [0, 0, 'tối']]) {
+    assert.deepEqual(await at(h, m), [want, want === 'tối' ? 'tối' : 'sáng'], h + ':' + m);
+    if (h === 17) await shot(x, 'chieu');
+  }
   await shot(x, 'dem');
   assert.equal(await ask('window.giu'), 1);
   await x.app.evaluate(() => { Date.prototype.getHours = globalThis.gio; });

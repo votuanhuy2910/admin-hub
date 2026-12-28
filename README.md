@@ -5,8 +5,8 @@ Phần mềm Windows mở và quản lý các ứng dụng nhỏ trong một c�
 ## Cài đặt
 Tải `UEH-Admin-Hub-Setup-<phiên bản>.exe` ở mục **Releases** rồi chạy. Nếu Windows hiện cảnh báo "Unknown publisher", chọn **More info → Run anyway** (file chưa có chữ ký số).
 
-## Nền sáng, nền tối
-Hub dùng nền sáng từ 6:00 đến 18:00 và nền tối vào ban đêm, theo giờ của máy (`DAY` trong `src/main.js`). Ứng dụng có nền tối theo hệ thống cũng đổi theo khi mở trong Hub.
+## Nền sáng, chiều, tối
+Hub dùng nền trắng từ 6:00, nền kem ấm từ 12:00 và nền tối từ 18:00, theo giờ của máy (`DAY` trong `src/main.js`). Nền kem chỉ có ở Hub; ứng dụng mở trong Hub chỉ nhận sáng hoặc tối.
 
 ## Cập nhật
 Mỗi lần mở, Hub kiểm tra mục Releases, tự tải bản mới, rồi tự cài và mở lại nếu bạn chưa mở ứng dụng nào. Đang dùng dở thì Hub hiện nút **Cập nhật**, và tự cài khi bạn đóng Hub. Repo phải để công khai.
@@ -29,6 +29,9 @@ Hub đồng bộ khi mở, khi quay lại cửa sổ, khi bạn đổi danh sác
 
 Với ứng dụng chưa nối đăng nhập, quyền ở đây chỉ quyết định ứng dụng nào hiện trong Hub: ai biết link vẫn mở được bằng trình duyệt, nên ứng dụng đó phải tự có đăng nhập.
 
+## Nhật ký hoạt động
+Nút **Nhật ký** ở cột trái chỉ hiện với Chủ Hub. Nhật ký ghi ai đã tạo, sửa, khóa, xóa tài khoản, đổi hoặc xem mật khẩu, và thêm, sửa, ẩn, bỏ ứng dụng, kể cả thay đổi từ Knowledge Chat. Không ghi mật khẩu, không ghi việc đăng nhập hay ghim. Không sửa hay xóa được trong Hub; dòng cũ hơn 1 năm tự bị xóa. Sửa danh sách lúc mất mạng thì giờ ghi là lúc máy đó gửi được lên.
+
 ## Đăng nhập chung
 Knowledge Chat, Quy trình làm việc, Văn phòng phẩm, Kho thông báo và Lịch trực mở từ Hub là vào luôn. Lịch trực chỉ dành cho quản trị. Quy trình, Văn phòng phẩm và Kho thông báo có hai mức: **Chỉ xem** và **Được sửa**, chọn trong **Người dùng → Sửa**. Khóa tài khoản hoặc thu quyền có hiệu lực trong ứng dụng sau khoảng 2 phút.
 
@@ -47,7 +50,7 @@ Mỗi tài khoản có kho đăng nhập web riêng trên máy. Khóa, xóa tài
 Mật khẩu của **Người dùng** do quản trị cấp: người dùng không tự đổi được, quản trị xem lại ở nút **Xem mật khẩu**. Mật khẩu này được lưu mã hóa bằng khóa lấy từ `APP_PASSWORD`; đổi `APP_PASSWORD` thì phải đặt lại mới xem được, còn đăng nhập vẫn bình thường. Mật khẩu của **Quản trị** không xem lại được, quản trị tự đổi.
 
 ## Phím tắt
-F5 tải lại · Ctrl+W đóng tab · Ctrl+Tab chuyển tab · Ctrl+H trang chính · Ctrl+B thu gọn cột trái · Ctrl + / Ctrl - / Ctrl 0 cỡ chữ
+Ctrl+K tìm nhanh, mở ứng dụng từ bất cứ đâu · F5 tải lại · Ctrl+W đóng tab · Ctrl+Tab chuyển tab · Ctrl+H trang chính · Ctrl+B thu gọn cột trái · Ctrl + / Ctrl - / Ctrl 0 cỡ chữ
 
 ## Sửa và đóng gói
 ```

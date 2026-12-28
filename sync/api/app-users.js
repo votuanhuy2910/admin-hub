@@ -4,17 +4,19 @@
 //   -> { username, name }
 // id là mã người dùng mà /api/verify đã trả cho ứng dụng. Chỉ sửa được họ tên, mật khẩu của tài khoản đang dùng được ứng dụng đó;
 // tài khoản quản trị thì chỉ chủ Hub sửa được. Vai trò và quyền luôn sửa ở Hub. Lộ khóa cũng không đụng được tới quản trị.
-import { sql, api, access, checkKey, goodPassword, hashPassword, redeem, seal, tokenHash, Fail } from '../lib/hub.js';
+import { sql, api, access, checkKey, goodPassword, hashPassword, redeem, seal, tokenHash, record, label, Fail } from '../lib/hub.js';
 
 export default api({
   POST: async req => {
     const { app, id, name, password, grant, key } = req.body || {};
     if (typeof app !== 'string' || typeof id !== 'string') throw new Fail(400, 'data');
-    let top = false;
+    let top = false, me = { username: 'knowledge-chat', name: 'Quản trị viên website Knowledge Chat' }; // khóa chung không cho biết là ai
     if (typeof grant === 'string') {
       const by = await redeem('grant', grant, app);
       if (by === null) throw new Fail(401, 'ticket');
-      if ((await access(by, app))?.level !== 'admin') throw new Fail(403, 'forbidden');
+      const a = await access(by, app);
+      if (a?.level !== 'admin') throw new Fail(403, 'forbidden');
+      me = { username: by, name: a.user.name };
       top = by === ''; // chủ Hub
     } else checkKey(app, key);
 
@@ -22,7 +24,7 @@ export default api({
     if (rename && (typeof name !== 'string' || !clean) || !rename && password === undefined) throw new Fail(400, 'data');
     if (password !== undefined && !goodPassword(password)) throw new Fail(400, 'weak');
 
-    const [u] = await sql`SELECT username, role FROM admin_hub_users WHERE username || '-' || extract(epoch FROM created)::bigint::text = ${id}`;
+    const [u] = await sql`SELECT username, name, role FROM admin_hub_users WHERE username || '-' || extract(epoch FROM created)::bigint::text = ${id}`;
     if (!u) throw new Fail(404, 'gone');
     if (u.role !== 'user' && !top) throw new Fail(403, 'rank');
     if (!await access(u.username, app)) throw new Fail(403, 'unassigned');
@@ -37,6 +39,8 @@ export default api({
       await sql`DELETE FROM admin_hub_tickets WHERE username = ${u.username}`;
       await sql`DELETE FROM admin_hub_sessions WHERE username = ${u.username}`;
     }
+    await record(me, [...(saved.name !== u.name ? [['user.edit', label(saved), `Họ tên: ${u.name} → ${saved.name}\nSửa trong Knowledge Chat`]] : []),
+      ...(pass ? [['user.password', label(saved), 'Sửa trong Knowledge Chat']] : [])]);
     console.log('app-users', app, grant ? 'grant' : 'key', tokenHash(id).slice(0, 8), rename ? 'name' : '', pass ? 'password' : '');
     return saved;
   },

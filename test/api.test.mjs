@@ -216,3 +216,52 @@ test('sửa người dùng từ Knowledge Chat: bằng giấy phép quản trị
     assert.equal((await call('users?password=binh', 'GET', owner())).password, 'matkhau-moi');
   } finally { delete process.env.HUB_ADMIN_KEY; }
 });
+
+test('nhật ký: chỉ chủ Hub xem, ghi đúng ai làm gì, không lộ mật khẩu', async () => {
+  const log = async (q = '', who = owner()) => call('log' + q, 'GET', who);
+  const latest = async n => (await log()).entries.slice(0, n).reverse().map(e => [e.name, e.action, e.target, e.detail]);
+  await save('POST', { username: 'nk', name: 'Nhật', role: 'admin', apps: [], password: 'matkhau-nk' });
+  await save('POST', { username: 'nu', name: 'Nụ', apps: ['quy-trinh'], password: 'matkhau-nu' });
+  const nk = bearer((await login('nk', 'matkhau-nk')).token), nu = bearer((await login('nu', 'matkhau-nu')).token);
+  assert.equal((await log('', nk)).error, 'forbidden'); assert.equal((await log('', nu)).error, 'forbidden'); assert.equal((await log('', {})).status, 401);
+  for (const m of ['POST', 'PUT', 'DELETE']) assert.equal((await call('log', m, owner(), {})).status, 405);
+  for (const q of ['?kind=x', '?before=abc', '?before=-1', '?before=99999999999']) assert.equal((await log(q)).status, 400, q);
+
+  const edit = { username: 'nu', name: 'Nụ Mới', apps: ['quy-trinh', 'quy-trinh:edit'], active: false, password: 'matkhau-nu2' };
+  assert.equal((await save('PUT', edit, nk)).status, 200);
+  assert.deepEqual(await latest(3), [
+    ['Nhật', 'user.edit', 'Nụ Mới (nu)', 'Họ tên: Nụ → Nụ Mới\nỨng dụng: Quy trình làm việc → Quy trình làm việc (được sửa)'],
+    ['Nhật', 'user.password', 'Nụ Mới (nu)', ''], ['Nhật', 'user.lock', 'Nụ Mới (nu)', '']]);
+  const top = (await log()).entries[0].id;
+  await save('PUT', { ...edit, password: undefined }, nk); // lưu mà không đổi gì
+  await save('PUT', { username: 'nk', name: 'X', role: 'admin', apps: [], password: 'ngan' }, nk); // bị từ chối
+  assert.equal((await log()).entries[0].id, top);
+  await call('users?password=nu', 'GET', nk); await call('users?username=nu', 'DELETE', nk);
+  await call('login', 'PUT', nk, { password: 'matkhau-nk', next: 'matkhau-nk2' });
+  assert.deepEqual((await latest(3)).map(e => e[1] + ' ' + e[2]), ['user.reveal Nụ Mới (nu)', 'user.remove Nụ Mới (nu)', 'user.password Nhật (nk)']);
+
+  const put = async f => { const now = await call('apps', 'GET', nk); return call('apps', 'PUT', nk, { version: now.version, apps: f(now.apps) }); };
+  await put(l => [...l, { id: 'moi', name: 'Mới', url: 'https://moi.vn/' }]);
+  await put(l => l.map(a => a.id === 'moi' ? { ...a, pinned: true } : a)); // ghim không ghi
+  await put(l => l.map(a => a.id === 'moi' ? { ...a, desc: 'abc', hidden: true } : a));
+  await call('apps', 'PUT', nk, { version: 1, apps: [] }); // lệch phiên bản nên không lưu, không ghi
+  await put(l => l.filter(a => a.id !== 'moi'));
+  assert.deepEqual(await latest(4), [['Nhật', 'app.add', 'Mới', 'https://moi.vn/'], ['Nhật', 'app.edit', 'Mới', 'mô tả: (trống) → abc'], ['Nhật', 'app.hide', 'Mới', ''], ['Nhật', 'app.remove', 'Mới', 'https://moi.vn/']]);
+
+  assert((await log('?kind=app')).entries.every(e => e.action.startsWith('app.'))); assert.equal((await log('?kind=app')).entries.at(-1).action, 'app.first');
+  assert(!/matkhau|chiem-quyen/.test(JSON.stringify(await sql('SELECT * FROM admin_hub_log'))));
+  await sql("INSERT INTO admin_hub_log (username, name, action, target, detail) SELECT '', 'Chủ Hub', 'app.show', 'x' || g, '' FROM generate_series(1, 60) g");
+  await sql("INSERT INTO admin_hub_log (username, name, action, target, detail, at) VALUES ('', 'Chủ Hub', 'app.show', 'cũ', '', now() - interval '13 months')");
+  const p1 = await log(), p2 = await log('?before=' + p1.entries.at(-1).id);
+  assert.equal(p1.entries.length, 50); assert(p1.more); assert.equal(p1.entries[0].target, 'x60'); assert.equal(p2.entries[0].target, 'x10');
+  assert.equal((await sql("SELECT 1 FROM admin_hub_log WHERE target = 'cũ'")).length, 0);
+
+  // sửa từ Knowledge Chat; bảng nhật ký hỏng thì việc chính vẫn xong
+  await save('POST', { username: 'nc', name: 'Chi', apps: ['knowledge-chat'], password: 'matkhau-nc' });
+  const id = (await verify({ app: 'knowledge-chat', username: 'nc', password: 'matkhau-nc' })).user.id, g = await grant(bearer((await login('nk', 'matkhau-nk2')).token), 'knowledge-chat');
+  await call('app-users', 'POST', {}, { app: 'knowledge-chat', id, name: 'Chi Mới', grant: g });
+  assert.deepEqual(await latest(1), [['Nhật', 'user.edit', 'Chi Mới (nc)', 'Họ tên: Chi → Chi Mới\nSửa trong Knowledge Chat']]);
+  await sql('ALTER TABLE admin_hub_log RENAME TO tam');
+  const quiet = console.error; console.error = () => {};
+  try { assert.equal((await call('users?username=nc', 'DELETE', owner())).status, 200); } finally { console.error = quiet; await sql('ALTER TABLE tam RENAME TO admin_hub_log'); }
+});

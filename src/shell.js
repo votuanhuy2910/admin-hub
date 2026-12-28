@@ -81,6 +81,7 @@ function syncText() {
   return SYNC[S.sync.state] || 'Đã đồng bộ ' + new Date(S.sync.at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
 }
 function render() {
+  document.documentElement.dataset.phase = S.phase;
   document.body.classList.toggle('small', S.small);
   if (S.small) $('q').value = ''; // ô tìm bị giấu thì không được lọc ngầm
   $('fold').title = (S.small ? 'Mở rộng' : 'Thu gọn') + ' cột trái (Ctrl+B)'; $('fold').setAttribute('aria-label', $('fold').title); $('fold').setAttribute('aria-expanded', !S.small);
@@ -100,7 +101,7 @@ function render() {
   $('syn').setAttribute('aria-label', syncText());
   $('syn').title = (S.small ? syncText() + ' · ' : '') + (!needLogin() ? 'Bấm để đồng bộ ngay' : 'Đăng nhập để dùng chung danh sách giữa các máy');
   $('syn').hidden = $('about').hidden = $('q').hidden = S.gate;
-  $('usr').hidden = !S.sync.on || !S.admin; $('add').hidden = !S.admin;
+  $('usr').hidden = !S.sync.on || !S.admin; $('add').hidden = !S.admin; $('log').hidden = !S.admin || !isTop(); $('find').hidden = S.gate;
   const u = S.sync.user;
   $('me').hidden = !S.sync.on || !u || S.gate; if ($('me').hidden) meMenu(false);
   if (u) {
@@ -111,6 +112,7 @@ function render() {
     $('spw').hidden = u.owner; // mật khẩu của chủ Hub đổi trên Vercel
   }
   if ($('udlg').open && !S.admin) $('udlg').close();
+  if ($('gdlg').open && $('log').hidden) $('gdlg').close();
 
   const name = id => S.tabs.find(t => t.id === id)?.name || '';
   put($('tabs'), S.tabs.map(t => {
@@ -277,6 +279,91 @@ $('udel').onclick = async () => {
   if (err) return fail('Chưa xóa được', err);
   good('Đã xóa tài khoản', who.username); openUsers();
 };
+/* nhật ký hoạt động, chỉ Chủ Hub. Mã hoạt động do máy chủ ghi, xem record() ở sync/lib/hub.js */
+const LOG = {
+  'user.add': 'đã tạo tài khoản', 'user.edit': 'đã sửa tài khoản', 'user.password': 'đã đổi mật khẩu của', 'user.reveal': 'đã xem mật khẩu của',
+  'user.lock': 'đã khóa tài khoản', 'user.unlock': 'đã mở khóa tài khoản', 'user.remove': 'đã xóa tài khoản',
+  'app.first': 'đã đưa lên danh sách đầu tiên:', 'app.add': 'đã thêm ứng dụng', 'app.edit': 'đã sửa ứng dụng', 'app.hide': 'đã ẩn ứng dụng', 'app.show': 'đã hiện lại ứng dụng', 'app.remove': 'đã bỏ khỏi Hub ứng dụng',
+};
+const RISKY = new Set(['user.lock', 'user.remove', 'app.remove']);
+const dayName = d => {
+  const back = n => { const x = new Date(); x.setDate(x.getDate() - n); return x.toDateString(); }, s = d.toDateString();
+  return s === back(0) ? 'Hôm nay' : s === back(1) ? 'Hôm qua' : d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+};
+let logTurn = 0; // đổi bộ lọc khi đang tải thì bỏ kết quả cũ
+async function loadLog(before) {
+  const turn = ++logTurn, box = $('glist');
+  if (!before) box.replaceChildren(el('p', { className: 'muted', textContent: 'Đang tải…' }));
+  const r = await act('log', { kind: $('gkind').value, before });
+  if (turn !== logTurn || !$('gdlg').open) return;
+  const more = box.querySelector('.more');
+  if (!r?.entries) {
+    if (more) more.disabled = false; else box.replaceChildren(el('p', { className: 'muted', textContent: 'Chưa tải được nhật ký.' }));
+    return fail('Chưa tải được nhật ký', r?.error || 'offline');
+  }
+  if (before) more?.remove(); else { box.replaceChildren(); box.scrollTop = 0; }
+  for (const e of r.entries) {
+    const at = new Date(e.at), day = dayName(at);
+    if ([...box.querySelectorAll('h3')].at(-1)?.textContent !== day) box.append(el('h3', { textContent: day }));
+    box.append(el('div', { className: 'grow' + (RISKY.has(e.action) ? ' risky' : '') },
+      el('time', { textContent: at.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }), dateTime: e.at }),
+      el('div', {}, el('p', {}, el('b', { textContent: e.name, title: e.username }), ' ' + (LOG[e.action] || e.action) + ' ', el('b', { textContent: e.target })), ...(e.detail ? [el('small', { textContent: e.detail })] : []))));
+  }
+  if (r.more) box.append(el('button', { className: 'more', textContent: 'Xem cũ hơn', onclick: ev => { ev.target.disabled = true; loadLog(r.entries.at(-1).id); } }));
+  if (!box.childNodes.length) box.append(el('p', { className: 'muted', textContent: 'Chưa có hoạt động nào được ghi.' }));
+}
+function openLog() { $('gkind').value = ''; $('gdlg').showModal(); loadLog(); }
+$('log').onclick = openLog;
+$('gkind').onchange = () => loadLog();
+
+/* tìm nhanh, Ctrl+K từ bất cứ đâu */
+let found = [], pick = 0;
+// Điểm càng nhỏ càng khớp: đầu tên, đầu một từ, chữ cái đầu (vpp = Văn phòng phẩm), giữa tên, mô tả. -1: không khớp.
+function score(name, desc, q) {
+  const n = norm(name);
+  if (n.startsWith(q)) return 0;
+  if (n.includes(' ' + q)) return 1;
+  if (n.split(/\s+/).map(w => w[0]).join('').startsWith(q)) return 2;
+  return n.includes(q) ? 3 : norm(desc).includes(q) ? 4 : -1;
+}
+function places() {
+  const apps = S.apps.filter(a => !a.hidden), app = a => ({ name: a.name, desc: a.desc || '', note: S.tabs.some(t => t.id === a.id) ? 'Đang mở' : '', go: () => act('open', a.id) });
+  return [...apps.filter(a => a.pinned), ...apps.filter(a => !a.pinned)].map(app).concat(app({ id: 'about', name: 'About' }),
+    { name: 'Trang chính', desc: '', note: 'Hub', go: () => act('home') },
+    ...($('usr').hidden ? [] : [{ name: 'Người dùng', desc: 'tài khoản, mật khẩu', note: 'Hub', go: openUsers }]),
+    ...($('log').hidden ? [] : [{ name: 'Nhật ký hoạt động', desc: '', note: 'Hub', go: openLog }]));
+}
+function drawFound() {
+  const q = norm($('kq').value.trim());
+  found = places().map(p => ({ ...p, s: q ? score(p.name, p.desc, q) : 0 })).filter(p => p.s >= 0).sort((x, y) => x.s - y.s);
+  pick = 0;
+  $('klist').replaceChildren(...found.map((p, i) => {
+    const o = el('div', { id: 'k' + i, onclick: () => goFound(i), onmousemove: () => { if (pick !== i) { pick = i; markFound(); } } },
+      el('i', { ariaHidden: 'true', textContent: short(p.name) }), el('span', { textContent: p.name }), el('small', { textContent: p.note }));
+    o.setAttribute('role', 'option'); return o;
+  }), ...(found.length ? [] : [el('p', { className: 'muted', textContent: 'Không tìm thấy ứng dụng nào.' })]));
+  markFound();
+}
+function markFound() {
+  [...$('klist').children].forEach((o, i) => { if (found.length) o.setAttribute('aria-selected', i === pick); });
+  if (found.length) { $('kq').setAttribute('aria-activedescendant', 'k' + pick); $('k' + pick).scrollIntoView({ block: 'nearest' }); } else $('kq').removeAttribute('aria-activedescendant');
+}
+function goFound(i) { const p = found[i]; if (p) { $('kdlg').close(); p.go(); } }
+function quickFind() {
+  if ($('kdlg').open) return $('kdlg').close();
+  if (!S || S.gate || document.querySelector('dialog[open]')) return; // đang làm dở trong hộp thoại khác thì không chen vào
+  $('kq').value = ''; $('kdlg').showModal(); $('kq').focus(); drawFound();
+}
+$('find').onclick = quickFind;
+hub.onFind(quickFind);
+$('kq').oninput = drawFound;
+$('kq').onkeydown = e => {
+  if (e.isComposing) return; // đang gõ dấu tiếng Việt
+  const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (step && found.length) { e.preventDefault(); pick = (pick + step + found.length) % found.length; markFound(); }
+  if (e.key === 'Enter') { e.preventDefault(); goFound(pick); }
+};
+$('kdlg').onclick = e => { if (e.target === $('kdlg')) $('kdlg').close(); }; // bấm ra ngoài
 $('retry').onclick = () => act('reload', S.active);
 $('failweb').onclick = () => act('browser', S.active);
 $('q').oninput = render;

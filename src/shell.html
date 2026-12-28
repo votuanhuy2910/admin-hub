@@ -47,11 +47,13 @@
 <nav class="side" aria-label="Ứng dụng" hidden>
   <div class="bar"><button class="brand" data-do="home" title="Trang chính" aria-label="Admin Hub, trang chính"><img src="icon.png" alt=""><span>Admin Hub</span></button>
     <button id="fold" data-do="side"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/><path d="M7.5 3.5v13"/></svg></button></div>
-  <input type="search" id="q" placeholder="Tìm ứng dụng" aria-label="Tìm ứng dụng">
+  <input type="search" id="q" placeholder="Tìm ứng dụng (Ctrl+K)" aria-label="Tìm ứng dụng">
+  <button id="find" title="Tìm nhanh (Ctrl+K)" aria-label="Tìm nhanh"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.2"/><path d="m13 13 4 4"/></svg></button>
   <div id="list"></div>
   <button id="about"></button>
   <button id="upd" data-do="update" hidden></button>
   <button id="usr" title="Người dùng" aria-label="Người dùng"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="7" r="3.2"/><path d="M3.8 17c.6-3.4 3-5 6.2-5s5.6 1.6 6.2 5"/></svg><span>Người dùng</span></button>
+  <button id="log" title="Nhật ký hoạt động" aria-label="Nhật ký hoạt động" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 6v4.2l2.8 1.8"/></svg><span>Nhật ký</span></button>
   <button id="syn"></button>
   <div id="me" hidden>
     <div id="memenu" role="menu" aria-label="Tài khoản" hidden>
@@ -107,6 +109,16 @@
     <div class="row end"><button type="button" id="udel">Xóa</button><button type="button" id="uback">Quay lại</button><button class="primary">Lưu</button></div>
   </form>
   <div class="row end" id="ubar"><button class="shut">Đóng</button><button class="primary" id="uadd">Thêm người dùng</button></div>
+</dialog>
+<dialog id="gdlg" aria-labelledby="gh">
+  <div class="ghead"><h2 id="gh">Nhật ký hoạt động</h2><select id="gkind" aria-label="Loại hoạt động"><option value="">Tất cả</option><option value="user">Tài khoản</option><option value="app">Ứng dụng</option></select></div>
+  <div id="glist" tabindex="0" aria-label="Các hoạt động, mới nhất ở trên"></div>
+  <div class="row end"><button class="shut">Đóng</button></div>
+</dialog>
+<dialog id="kdlg" aria-label="Tìm nhanh">
+  <input id="kq" placeholder="Tìm ứng dụng để mở…" role="combobox" aria-label="Tìm nhanh" aria-expanded="true" aria-controls="klist" aria-autocomplete="list" autocomplete="off" spellcheck="false" maxlength="80">
+  <div id="klist" role="listbox" aria-label="Kết quả"></div>
+  <p class="khint" aria-hidden="true"><span><kbd>↑</kbd><kbd>↓</kbd> chọn</span><span><kbd>Enter</kbd> mở</span><span><kbd>Esc</kbd> đóng</span></p>
 </dialog>
 <dialog id="ndlg" role="alertdialog" aria-labelledby="nh" aria-describedby="nt">
   <span id="nicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.7 4.7L19 7.5"/></svg></span><h2 id="nh"></h2><p id="nt"></p>

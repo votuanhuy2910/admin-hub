@@ -26,6 +26,9 @@ const init = () => ready ??= (async () => {
   await sql`ALTER TABLE admin_hub_tickets ADD COLUMN IF NOT EXISTS mark text`;
   await sql`CREATE TABLE IF NOT EXISTS admin_hub_tries (
     source text PRIMARY KEY, fails int NOT NULL, last text NOT NULL, until timestamptz NOT NULL)`;
+  await sql`CREATE TABLE IF NOT EXISTS admin_hub_log (
+    id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), username text NOT NULL, name text NOT NULL,
+    action text NOT NULL, target text NOT NULL, detail text NOT NULL)`;
 })().catch(e => { ready = null; throw e; });
 
 const sha = s => createHash('sha256').update(s);
@@ -192,6 +195,20 @@ export async function admin(req) {
   return me;
 }
 export const publicUser = u => ({ username: u.username, name: u.name, role: u.role, owner: !!u.owner });
+
+/* ---------- nhật ký hoạt động ----------
+   Ai đã đổi gì ở tài khoản và danh sách ứng dụng; chỉ chủ Hub xem được (api/log.js). Không bao giờ ghi mật khẩu.
+   events = [[action, target, detail]]; action là 'user.…' hoặc 'app.…', chữ hiện ra nằm ở LOG trong src/shell.js.
+   Gọi sau khi thay đổi đã lưu xong, nên ghi hỏng thì chỉ báo ở log của Vercel chứ không báo lỗi cho người đang thao tác. */
+export async function record(me, events) {
+  if (!events.length) return;
+  const rows = JSON.stringify(events.map(([action, target, detail = '']) => ({ action, target: target.slice(0, 200), detail: detail.slice(0, 1000) })));
+  try {
+    await sql`INSERT INTO admin_hub_log (username, name, action, target, detail)
+      SELECT ${me.username}::text, ${me.name}::text, action, target, detail FROM jsonb_to_recordset(${rows}::text::jsonb) AS e(action text, target text, detail text)`;
+  } catch (e) { console.error('log', e); }
+}
+export const label = u => `${u.name} (${u.username})`;
 
 // methods = { GET: async req => kết quả JSON, ... }. Trả về [status, json] khi cần mã khác 200.
 export const api = methods => async (req, res) => {

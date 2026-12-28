@@ -47,7 +47,7 @@ test('chủ Hub tạo người dùng, chọn mức quyền, xem lại mật kh�
 test('người dùng chỉ thấy ứng dụng được giao và không có nút quản trị', async () => {
   assert.equal(await signIn(b, 'Binh', pass), ''); await state(b, () => S.apps.length === 2);
   for (const i of ['#add', '#usr']) assert.equal(await b.w.locator(i).isVisible(), false);
-  for (const [n, arg] of [['hide', 'quy-trinh'], ['remove', 'quy-trinh'], ['save', { id: 'quy-trinh', name: 'x', url: 'https://x.vn' }], ['users'], ['userPassword', 'binh'], ['saveUser', { username: 'binh', role: 'admin' }]]) {
+  for (const [n, arg] of [['hide', 'quy-trinh'], ['remove', 'quy-trinh'], ['save', { id: 'quy-trinh', name: 'x', url: 'https://x.vn' }], ['users'], ['userPassword', 'binh'], ['log', {}], ['saveUser', { username: 'binh', role: 'admin' }]]) {
     assert.match(await act(b, n, arg), /không có quyền/, n);
   }
   await act(b, 'open', 'lich-truc'); assert.equal(await b.w.evaluate(() => S.tabs.length), 0);
@@ -110,6 +110,16 @@ test('quản trị tự đổi mật khẩu: máy khác phải đăng nhập l�
   await b.w.fill('#pform [name=password]', 'sai'); await b.w.fill('#pform [name=next]', 'matkhau-moi'); await b.w.click('#pform .primary'); assert.match(await notice(b, 'bad'), /chưa đúng/);
   await b.w.fill('#pform [name=password]', 'matkhau-sep'); await b.w.click('#pform .primary'); await notice(b, 'ok');
   assert.equal((await call('apps', 'GET', other)).error, 'session'); await syncNow(b); assert(await b.w.evaluate(() => S.sync.state === 'ok'));
+});
+
+test('nhật ký: chủ Hub xem được, quản trị thường không thấy', async () => {
+  assert.equal(await b.w.isVisible('#log'), false); assert.deepEqual(await act(b, 'log', {}), { error: 'forbidden' });
+  await a.w.click('#ubar .shut'); await a.w.click('#log'); await a.w.waitForSelector('.grow');
+  const text = await a.w.textContent('#glist'); await shot(a, 'nhat-ky');
+  for (const want of [/^Hôm nay/, /Sếp đã đổi mật khẩu của Sếp \(sep\)Tự đổi/, /Chủ Hub đã khóa tài khoản Bình \(binh\)/, /Chủ Hub đã xem mật khẩu của Bình/, /Quy trình làm việcmô tả: .* → Mô tả vẫn sửa được/]) assert.match(text, want);
+  assert(!text.includes(pass));
+  await a.w.selectOption('#gkind', 'app'); await state(a, () => document.querySelector('.grow') && !/tài khoản/.test(document.querySelector('#glist').textContent)); assert.match(await a.w.textContent('#glist'), /danh sách đầu tiên: 6 ứng dụng/);
+  await a.w.click('#gdlg .shut'); await a.w.click('#usr'); await a.w.waitForSelector('.urow');
 });
 
 test('đăng xuất, xóa tài khoản; thử sai mật khẩu chủ Hub quá nhiều thì báo rõ', async () => {

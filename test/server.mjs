@@ -19,7 +19,7 @@ registerHooks({
 });
 
 export const PASSWORD = 'mật khẩu 1';
-const ROUTES = ['app-users', 'apps', 'login', 'ticket', 'users', 'verify'];
+const ROUTES = ['app-users', 'apps', 'log', 'login', 'ticket', 'users', 'verify'];
 let api = {}, server = null, delay = 0, port = 0;
 
 export async function redeploy({ password = PASSWORD, setup = true, homes } = {}) {

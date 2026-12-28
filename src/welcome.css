@@ -11,10 +11,12 @@
 .splash-content{text-align:center;animation:fadeInScale .8s ease-out}
 .splash-content h2{font-size:24px;font-weight:700}
 @keyframes fadeInScale{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:scale(1)}}
+[data-phase=chieu] #splash{background:#fbf4e8;color:#25201a}
 
 /* đăng nhập: giống ueh-knowledge-chat-vercel */
 #login{--brand:#005f69;--lbg:light-dark(#fafbfb,#0f1516);--lcard:light-dark(#fff,#161e20);--link:light-dark(#0f172a,#e6edee);--lmuted:light-dark(#475569,#9aabaf);--input:light-dark(#d5dcdd,#37464a);--ring:#008c99;--err:light-dark(#c62828,#ff8a7f);
   position:fixed;inset:0;z-index:5;overflow:auto;display:grid;grid-template-columns:1.05fr 1fr;background:var(--lbg);color:var(--link);font:14px/20px "Noto Sans","Segoe UI",sans-serif}
+[data-phase=chieu] #login{--lbg:#fbf4e8;--lcard:#fffcf6;--link:#25201a;--lmuted:#655a4a;--input:#dccdb3}
 #login h1,#login h2,.mark{font-family:"Be Vietnam Pro","Noto Sans",sans-serif;font-weight:600;letter-spacing:-.025em}
 #login svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;width:20px;height:20px}
 #login .mark{display:flex;align-items:center;gap:10px;font-size:15px;letter-spacing:0}
