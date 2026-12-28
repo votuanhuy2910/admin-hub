@@ -1,13 +1,14 @@
 {
   "name": "ueh-admin-hub",
   "productName": "UEH Admin Hub",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Mở và quản lý các ứng dụng nhỏ trong một cửa sổ",
   "author": "UEH",
   "private": true,
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
+    "test": "node test/run.mjs",
     "build": "electron-builder --win --x64 --publish never"
   },
   "build": {
@@ -38,8 +39,10 @@
     }
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "electron": "^45.8.2",
-    "electron-builder": "^26.18.0"
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.66.1"
   },
   "dependencies": {
     "electron-updater": "^6.8.11"

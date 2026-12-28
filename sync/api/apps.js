@@ -1,7 +1,8 @@
 // Danh sách ứng dụng dùng chung của Admin Hub, lưu thành một bản ghi trên Neon.
 //   GET  -> { version, apps, me, links }    links: xem LINKS ở lib/hub.js; apps = null khi chưa có danh sách nào; user chỉ nhận ứng dụng được giao
-//   PUT  { version, apps }           chỉ admin; chỉ ghi khi version còn khớp, lệch thì trả 409 kèm bản hiện tại
-import { sql, api, admin, whoami, publicUser, allowed, isAdmin, LINKS, Fail } from '../lib/hub.js';
+//   PUT  { version, apps }           chỉ admin; chỉ ghi khi version còn khớp, lệch thì trả 409 kèm bản hiện tại;
+//                                    địa chỉ của ứng dụng đã nối đăng nhập luôn được trả về đúng chỗ (atHome)
+import { sql, api, admin, whoami, publicUser, allowed, isAdmin, atHome, LINKS, Fail } from '../lib/hub.js';
 
 const MAX = 500_000;
 const valid = apps => Array.isArray(apps) && apps.every(a => a && typeof a.id === 'string' && a.id
@@ -9,7 +10,7 @@ const valid = apps => Array.isArray(apps) && apps.every(a => a && typeof a.id ==
 
 async function current() {
   const [r] = await sql`SELECT version, data FROM admin_hub_apps WHERE id = 1`;
-  return r ? { version: r.version, apps: JSON.parse(r.data) } : { version: 0, apps: null };
+  return r ? { version: r.version, apps: atHome(JSON.parse(r.data)) } : { version: 0, apps: null };
 }
 
 export default api({
@@ -25,7 +26,7 @@ export default api({
     const me = await admin(req);
     const { version, apps } = req.body || {};
     if (!Number.isInteger(version) || version < 0 || !valid(apps)) throw new Fail(400, 'data');
-    const text = JSON.stringify(apps);
+    const text = JSON.stringify(atHome(apps));
     if (text.length > MAX) throw new Fail(413, 'size');
     const rows = version === 0
       ? await sql`INSERT INTO admin_hub_apps (id, version, data) VALUES (1, 1, ${text}) ON CONFLICT (id) DO NOTHING RETURNING version`

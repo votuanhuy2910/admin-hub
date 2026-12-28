@@ -22,18 +22,19 @@
     $('lerr').textContent = msg;
     for (const i of ['luser', 'lpass']) { if (mark) $(i).setAttribute('aria-invalid', 'true'); else $(i).removeAttribute('aria-invalid'); }
   };
+  const shake = () => { for (const i of ['luser', 'lpass']) { const c = $(i).classList; c.remove('shake'); void $(i).offsetWidth; c.add('shake'); } };
   $('eye').onclick = () => showPw($('lpass').type === 'password');
   $('lforgot').onclick = () => contactAdmin();
   $('lform').onsubmit = async e => {
     e.preventDefault();
     if ($('go').disabled) return;
     const username = $('luser').value.trim(), password = $('lpass').value;
-    if (!password) { problem('Vui lòng nhập tên đăng nhập và mật khẩu.'); $(username ? 'lpass' : 'luser').focus(); return; } // chủ Hub để trống tên đăng nhập
+    if (!password) { problem('Vui lòng nhập tên đăng nhập và mật khẩu.'); shake(); $(username ? 'lpass' : 'luser').focus(); return; } // chủ Hub để trống tên đăng nhập
     problem(''); $('go').disabled = true; $('go').textContent = 'Đang đăng nhập…'; $('go').classList.add('busy');
     let err;
     try { err = await hub.do('signIn', { username, password }); } catch { err = 'offline'; }
     $('go').disabled = false; $('go').textContent = 'Đăng nhập'; $('go').classList.remove('busy');
-    if (err) { problem(say(err)); $('lpass').select(); } else { $('lform').reset(); showPw(false); }
+    if (err) { problem(say(err)); shake(); $('lpass').select(); } else { $('lform').reset(); showPw(false); }
   };
 
   window.welcome = s => {

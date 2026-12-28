@@ -1,7 +1,7 @@
 // Phần dùng chung của các API: kết nối Neon, tạo bảng, mật khẩu, nhận diện người gọi.
 // Biến môi trường: DATABASE_URL (Vercel tự thêm khi nối Neon), APP_PASSWORD (bắt buộc, là chìa khóa của chủ Hub).
 import { neon } from '@neondatabase/serverless';
-import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
 const scrypt = promisify(scryptCb);
@@ -20,6 +20,9 @@ const init = () => ready ??= (async () => {
     token text PRIMARY KEY, username text NOT NULL REFERENCES admin_hub_users(username) ON DELETE CASCADE, expires timestamptz NOT NULL)`;
   await sql`CREATE TABLE IF NOT EXISTS admin_hub_tickets (
     token text PRIMARY KEY, kind text NOT NULL, username text NOT NULL, app text NOT NULL, expires timestamptz NOT NULL)`;
+  await sql`ALTER TABLE admin_hub_tickets ADD COLUMN IF NOT EXISTS mark text`;
+  await sql`CREATE TABLE IF NOT EXISTS admin_hub_tries (
+    source text PRIMARY KEY, fails int NOT NULL, last text NOT NULL, until timestamptz NOT NULL)`;
 })().catch(e => { ready = null; throw e; });
 
 const sha = s => createHash('sha256').update(s);
@@ -37,6 +40,7 @@ export async function checkPassword(p, stored) {
 // nhưng người dùng vẫn đăng nhập bình thường.
 let sealKey = null;
 const key = () => sealKey ??= scrypt(process.env.APP_PASSWORD, 'admin-hub/sealed-password', 32);
+const keyed = async s => createHmac('sha256', await key()).update(s).digest('hex'); // dấu vết phụ thuộc APP_PASSWORD, đổi mật khẩu là khác
 export async function seal(username, password) {
   const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', await key(), iv).setAAD(Buffer.from(username));
   return Buffer.concat([iv, c.update(password, 'utf8'), c.final(), c.getAuthTag()]).toString('base64');
@@ -77,9 +81,18 @@ export async function verifyLogin(name, password) {
 }
 
 /* ---------- đăng nhập chung cho các ứng dụng ----------
-   sso: ứng dụng nhận vé tại /api/hub-login; levels: có hai mức chỉ xem / được sửa; adminOnly: không giao cho người dùng.
+   homes: địa chỉ cố định của các ứng dụng nhận vé tại /api/hub-login. Vé đăng nhập chỉ được gửi tới đây nên địa chỉ này không sửa
+   được trong Hub, muốn đổi thì sửa ở file này. sso: mã của các ứng dụng đó (Hub 1.5, 1.6.0 cần);
+   levels: có hai mức chỉ xem / được sửa; adminOnly: không giao cho người dùng.
    Quyền sửa lưu trong danh sách ứng dụng được giao dưới dạng '<mã>:edit', bên cạnh '<mã>'. */
-export const LINKS = { sso: ['knowledge-chat', 'quy-trinh', 'lich-truc', 'van-phong-pham'], levels: ['quy-trinh', 'van-phong-pham'], adminOnly: ['lich-truc'] };
+const HOMES = {
+  'knowledge-chat': 'https://ai-tvts-ueh.vercel.app/', 'quy-trinh': 'https://workflow-ueh.vercel.app/', 'lich-truc': 'https://lichtruc-ctv.vercel.app/',
+  'van-phong-pham': 'https://vpp-app.vercel.app/', 'thong-bao': 'https://note-ueh.vercel.app/',
+};
+export const LINKS = { homes: HOMES, sso: Object.keys(HOMES), levels: ['quy-trinh', 'van-phong-pham', 'thong-bao'], adminOnly: ['lich-truc'] };
+// Trả ứng dụng đã nối về đúng địa chỉ. Sửa lặng lẽ chứ không báo lỗi, để Hub bản cũ còn giữ địa chỉ khác vẫn đồng bộ được.
+const origin = u => { try { return new URL(u).origin; } catch { return ''; } };
+export const atHome = apps => apps.map(a => Object.hasOwn(HOMES, a.id) && origin(a.url) !== origin(HOMES[a.id]) ? { ...a, url: HOMES[a.id] } : a);
 export const allowed = apps => apps.filter(id => !LINKS.adminOnly.includes(id.split(':')[0]));
 
 // Quyền hiện tại của một tài khoản với một ứng dụng, null nếu không có. username rỗng là chủ Hub.
@@ -95,32 +108,59 @@ export async function access(username, app) {
   const level = isAdmin(u.role) ? 'admin' : !apps.includes(app) ? null : apps.includes(app + ':edit') ? 'edit' : 'view';
   return level && { user: { id: u.username + '-' + u.born, username: u.username, name: u.name }, level };
 }
+// Vé và giấy phép của chủ Hub (username rỗng) mang dấu của APP_PASSWORD lúc cấp, nên đổi APP_PASSWORD là hết hiệu lực.
+const ownerMark = () => keyed('owner-grant');
 // kind: 'ticket' (60 giây, dùng một lần) hoặc 'grant' (7 ngày, ứng dụng giữ để hỏi lại quyền). Chỉ lưu bản băm.
 export async function issue(kind, username, app) {
   const token = randomBytes(32).toString('base64url'), seconds = kind === 'ticket' ? 60 : 7 * 86400;
   await sql`DELETE FROM admin_hub_tickets WHERE expires < now()`;
-  await sql`INSERT INTO admin_hub_tickets (token, kind, username, app, expires)
-    VALUES (${tokenHash(token)}, ${kind}, ${username}, ${app}, now() + make_interval(secs => ${seconds}))`;
+  await sql`INSERT INTO admin_hub_tickets (token, kind, username, app, expires, mark)
+    VALUES (${tokenHash(token)}, ${kind}, ${username}, ${app}, now() + make_interval(secs => ${seconds}), ${username ? null : await ownerMark()})`;
   return token;
 }
 export async function redeem(kind, token, app) {
   const h = tokenHash(token);
   const [r] = kind === 'ticket'
-    ? await sql`DELETE FROM admin_hub_tickets WHERE token = ${h} AND kind = 'ticket' AND app = ${app} AND expires > now() RETURNING username`
-    : await sql`SELECT username FROM admin_hub_tickets WHERE token = ${h} AND kind = 'grant' AND app = ${app} AND expires > now()`;
-  return r ? r.username : null;
+    ? await sql`DELETE FROM admin_hub_tickets WHERE token = ${h} AND kind = 'ticket' AND app = ${app} AND expires > now() RETURNING username, mark`
+    : await sql`SELECT username, mark FROM admin_hub_tickets WHERE token = ${h} AND kind = 'grant' AND app = ${app} AND expires > now()`;
+  return r && (r.username || r.mark === await ownerMark()) ? r.username : null;
 }
 
 // Lỗi trả về cho Hub: { error: code }.
 export class Fail extends Error { constructor(status, code) { super(code); this.status = status; } }
 
+/* ---------- giới hạn thử mật khẩu của chủ Hub ----------
+   Đếm theo địa chỉ mạng, để người lạ thử sai không khóa được chủ Hub ở nơi khác. Trong 5 phút sai 10 mật khẩu khác nhau thì
+   khóa thử 5 phút. Một mật khẩu sai gửi lặp lại chỉ tính một lần: Hub còn giữ mật khẩu cũ tự đồng bộ thì không bị khóa. */
+const TRIES = 10;
+// Vercel tự ghi x-forwarded-for, người gọi không giả được. IPv6: một nhà mạng cấp cả dải /64 cho một máy nên tính theo dải.
+export function network(req) {
+  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim().toLowerCase();
+  if (!ip.includes(':') || ip.includes('.')) return ip.replace(/^.*:/, '');
+  const [head, tail] = ip.split('::').map(p => p ? p.split(':') : []);
+  const full = tail ? [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail] : head;
+  return full.slice(0, 4).map(g => g.replace(/^0+(?=.)/, '')).join(':');
+}
+async function checkOwner(req, given) {
+  const source = await keyed('source:' + network(req)); // không lưu địa chỉ mạng thật
+  const [t] = await sql`SELECT 1 AS locked FROM admin_hub_tries WHERE source = ${source} AND fails >= ${TRIES} AND until > now()`;
+  if (t) throw new Fail(429, 'locked');
+  let p = '';
+  try { p = decodeURIComponent(String(given)); } catch { /* sai định dạng = sai mật khẩu */ }
+  if (timingSafeEqual(sha(p).digest(), sha(process.env.APP_PASSWORD).digest())) return;
+  const last = await keyed('try:' + p);
+  await sql`DELETE FROM admin_hub_tries WHERE until < now()`;
+  await sql`INSERT INTO admin_hub_tries AS t (source, fails, last, until) VALUES (${source}, 1, ${last}, now() + interval '5 minutes')
+    ON CONFLICT (source) DO UPDATE SET fails = t.fails + 1, last = excluded.last,
+      until = CASE WHEN t.fails + 1 >= ${TRIES} THEN excluded.until ELSE t.until END WHERE t.last <> excluded.last`;
+  throw new Fail(401, 'password');
+}
+
 // Người gọi: chủ Hub (header x-app-password) hoặc tài khoản đã đăng nhập (Authorization: Bearer).
 export async function whoami(req) {
   const given = req.headers['x-app-password'];
   if (given) {
-    let p = '';
-    try { p = decodeURIComponent(String(given)); } catch { /* sai định dạng = sai mật khẩu */ }
-    if (!timingSafeEqual(sha(p).digest(), sha(process.env.APP_PASSWORD).digest())) throw new Fail(401, 'password');
+    await checkOwner(req, given);
     return { username: '', name: 'Chủ Hub', role: 'super', owner: true };
   }
   const token = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];

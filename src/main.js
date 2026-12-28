@@ -129,7 +129,7 @@ async function launch(a, v) {
   if (s?.links?.sso.includes(a.id)) {
     try {
       const { ticket } = await call(s.url, credentials(s), 'ticket', 'POST', { app: a.id });
-      url = new URL('/api/hub-login', a.url).href;
+      url = new URL('/api/hub-login', home(a.id) || a.url).href; // vé chỉ gửi tới địa chỉ do máy chủ của Hub quy định
       options = { postData: [{ type: 'rawData', bytes: Buffer.from('ticket=' + encodeURIComponent(ticket)) }], extraHeaders: 'Content-Type: application/x-www-form-urlencoded' };
     } catch (e) {
       if (views.get(a.id) !== v) return;
@@ -140,6 +140,7 @@ async function launch(a, v) {
   }
   if (views.get(a.id) === v && !wc.isDestroyed()) wc.loadURL(url, options).catch(() => { /* đã xử lý ở did-fail-load */ });
 }
+const home = id => config.sync?.links?.homes?.[id]; // chỉ ứng dụng đã nối đăng nhập mới có
 const NO_TICKET = { forbidden: 'Bạn chưa được giao ứng dụng này.', session: 'Phiên đăng nhập Hub đã hết.', password: 'Cần đăng nhập lại Hub.', offline: 'Không kết nối được máy chủ của Hub.' };
 // Mọi tab đã đóng: cài bản mới rồi mở lại Hub, hoặc thoát hẳn.
 // Vừa đổi danh sách rồi đóng ngay thì chờ gửi xong, tối đa 4 giây; chưa kịp thì lần mở sau gửi tiếp.
@@ -182,7 +183,7 @@ const SYNC_URL = process.env.HUB_SYNC_URL || 'https://admin-hub-sync.vercel.app'
 const OWNER = { username: '', name: 'Chủ Hub', role: 'super', owner: true };
 let syncState = '', syncAt = 0, syncJob = null, syncAgain = false; // syncState: '' | busy | ok | mã lỗi
 class SyncError extends Error {}
-const CODES = new Set(['password', 'setup', 'login', 'locked', 'inactive', 'session', 'forbidden', 'exists', 'gone', 'self', 'username', 'weak']);
+const CODES = new Set(['password', 'setup', 'login', 'locked', 'inactive', 'session', 'forbidden', 'exists', 'gone', 'self', 'username', 'weak', 'rank']);
 const isUser = () => config.sync?.user.role === 'user';
 const gated = () => !config.sync && !!config.gate;
 // Mỗi tài khoản có kho đăng nhập web riêng, để người dùng chung máy không mở được phiên của nhau.
@@ -372,6 +373,7 @@ const actions = {
     if (repo && !goodUrl(repo)) return 'Link mã nguồn không đúng.';
     let a = d.id && find(d.id);
     if (d.id && !a) return 'Ứng dụng này không còn trong danh sách.';
+    if (a && home(a.id) && a.url !== url && !sameOrigin(url, home(a.id))) return 'Ứng dụng này dùng đăng nhập chung nên không đổi được địa chỉ web.';
     if (!a) { a = { id: 'app-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), pinned: false, hidden: false }; config.apps.push(a); }
     const moved = a.url && a.url !== url;
     Object.assign(a, { name, url, repo, desc: text(d.desc, 200) });
@@ -440,7 +442,7 @@ else {
     const b = config.bounds || {};
     win = new BrowserWindow({
       width: b.width || 1360, height: b.height || 860, minWidth: 900, minHeight: 560,
-      title: 'UEH Admin Hub', icon: path.join(__dirname, 'icon.png'), backgroundColor: '#f4f6f7', show: false,
+      title: 'UEH Admin Hub', icon: path.join(__dirname, 'icon.png'), backgroundColor: '#fafbfb', show: false,
       webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true },
     });
     buildMenu();

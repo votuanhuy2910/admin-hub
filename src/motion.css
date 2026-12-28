@@ -1,0 +1,46 @@
+/* Chuyển động, theo các mẫu của transitions.dev (Jakub Antalik): modal, menu dropdown, success check, error state shake,
+   button press and hover. Chỉ dùng opacity, scale, translate, filter để luôn mượt. Tắt hết khi Windows tắt hiệu ứng động. */
+:root{--smooth:cubic-bezier(.22,1,.36,1);--bounce:cubic-bezier(.34,1.36,.64,1);--open:250ms;--close:150ms} /* --close khớp với CLOSE ở shell.js */
+
+/* bấm nút: lún xuống nhanh, nhả ra chậm hơn */
+button,summary{transition:scale 150ms var(--smooth),background-color 200ms var(--smooth),border-color 200ms var(--smooth),color 200ms var(--smooth),opacity 200ms var(--smooth)}
+:is(button,summary):hover{transition-duration:150ms,120ms,120ms,120ms,120ms}
+:is(button,summary):active:not(:disabled){scale:.97;transition-duration:80ms}
+:is(.x,#fold,#eye):active{scale:.9}
+.primary:hover{background:color-mix(in srgb,var(--acc) 88%,#000);border-color:transparent}
+.tab{transition:background-color 200ms var(--smooth),border-color 200ms var(--smooth),opacity var(--open) var(--smooth),scale var(--open) var(--smooth)}
+@starting-style{.tab{opacity:0;scale:.96}}
+.dot{transition:background-color 200ms}
+
+/* hộp thoại và nền tối phía sau */
+dialog,dialog::backdrop{opacity:0;transition:opacity var(--close) var(--smooth),scale var(--close) var(--smooth),overlay var(--close) allow-discrete,display var(--close) allow-discrete}
+dialog{scale:.96}
+dialog[open],dialog[open]::backdrop{opacity:1;transition-duration:var(--open)}
+dialog[open]{scale:1}
+@starting-style{dialog[open],dialog[open]::backdrop{opacity:0}dialog[open]{scale:.96}}
+dialog:not([open]),dialog:not([open])::backdrop{pointer-events:none} /* đang mờ đi thì không chặn cú bấm kế tiếp */
+
+/* menu xổ ra từ nút đã bấm */
+#memenu{transform-origin:bottom center;transition:opacity var(--open) var(--smooth),scale var(--open) var(--smooth),display var(--open) allow-discrete}
+#memenu[hidden]{opacity:0;scale:.99;pointer-events:none;transition-duration:var(--close)}
+@starting-style{#memenu:not([hidden]){opacity:0;scale:.97}}
+.menu{transform-origin:top left}
+.card details::details-content{opacity:0;transition:opacity var(--close) var(--smooth),content-visibility var(--close) allow-discrete}
+.card details[open]::details-content{opacity:1;transition-duration:var(--open)}
+.card details .menu{scale:.97;transition:scale var(--open) var(--smooth)}.card details[open] .menu{scale:1}
+@starting-style{.card details[open]::details-content{opacity:0}.card details[open] .menu{scale:.97}}
+.card details:not([open]) .menu{pointer-events:none}
+
+/* biểu tượng trong thông báo */
+[open] #nicon{animation:icon-pop 400ms var(--bounce) backwards}
+[open][data-type=ok] #nicon{animation:icon-in 500ms var(--smooth) backwards,icon-bob 500ms var(--bounce) backwards}
+[open][data-type=ok] #nicon path{animation:icon-draw 500ms var(--smooth) 120ms backwards}
+[open][data-type=bad] #nicon,.shake{animation:shake 280ms linear}
+@keyframes icon-pop{from{opacity:0;scale:.6}}
+@keyframes icon-in{from{opacity:0;rotate:80deg;filter:blur(8px)}}
+@keyframes icon-bob{from{translate:0 24px}}
+@keyframes icon-draw{from{stroke-dashoffset:22}}
+@keyframes shake{0%,28.57%,57.14%{animation-timing-function:var(--smooth)}28.57%{translate:6px}57.14%{translate:-6px}78.57%{translate:4px;animation-timing-function:var(--smooth)}}
+.lerr{transition:opacity 280ms ease-out}@starting-style{.lerr{opacity:0}}
+
+@media(prefers-reduced-motion:reduce){*,::before,::after,::backdrop,::details-content{transition:none!important;animation:none!important}}

@@ -4,7 +4,7 @@ const act = (name, arg) => hub.do(name, arg);
 const btn = (text, name, id, cls = '') => el('button', { textContent: text, className: cls, onclick: () => act(name, id) });
 const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
 const STATUS = { ok: 'Đang hoạt động', down: 'Không truy cập được', checking: 'Đang kiểm tra…' };
-const SYNC = { busy: 'Đang đồng bộ…', offline: 'Chưa đồng bộ được, sẽ thử lại', password: 'Cần nhập lại mật khẩu', setup: 'Máy chủ chưa cài xong', address: 'Sai địa chỉ máy chủ' };
+const SYNC = { busy: 'Đang đồng bộ…', offline: 'Chưa đồng bộ được, sẽ thử lại', password: 'Cần nhập lại mật khẩu', locked: 'Nhập sai nhiều lần, chờ 5 phút', setup: 'Máy chủ chưa cài xong', address: 'Sai địa chỉ máy chủ' };
 const ERR = {
   url: 'Địa chỉ máy chủ phải bắt đầu bằng https://', password: 'Bạn chưa nhập tên đăng nhập, hoặc mật khẩu chưa đúng.',
   login: 'Tên đăng nhập hoặc mật khẩu chưa đúng.', locked: 'Nhập sai quá nhiều lần. Hãy thử lại sau 5 phút.', inactive: 'Tài khoản này đang bị khóa. Hãy liên hệ quản trị viên.',
@@ -37,13 +37,26 @@ $('ndlg').oncancel = e => { e.preventDefault(); noticeDone?.(false); };
 const good = (title, text) => notice('ok', title, text, { auto: 2500 });
 const fail = (title, code) => notice('bad', title, say(code));
 const contactAdmin = () => notice('info', 'Cấp lại mật khẩu', 'Hãy liên hệ Quản trị viên để được cấp lại mật khẩu, rồi đăng nhập bằng tên đăng nhập cũ và mật khẩu mới.');
-// Hộp thoại mở thì báo để giấu trang ứng dụng đang che phần giữa cửa sổ.
-new MutationObserver(() => act('modal', !!document.querySelector('dialog[open]'))).observe(document.body, { subtree: true, attributeFilter: ['open'] });
+// Hộp thoại mở thì báo để giấu trang ứng dụng đang che phần giữa cửa sổ; đóng thì chờ mờ hết (--close ở motion.css) rồi mới hiện lại.
+const CLOSE = 150, still = matchMedia('(prefers-reduced-motion: reduce)');
+let modalTimer = 0;
+const tellModal = () => act('modal', !!document.querySelector('dialog[open]'));
+new MutationObserver(() => { clearTimeout(modalTimer); if (document.querySelector('dialog[open]') || still.matches) tellModal(); else modalTimer = setTimeout(tellModal, CLOSE); }).observe(document.body, { subtree: true, attributeFilter: ['open'] });
 let S = null, editing = null;
+// Vẽ lại mà giữ nguyên những phần không đổi, để chuyển động và ô đang chọn không bị ngắt giữa chừng.
+const kept = new Map();
+const keep = (box, key, make) => { const m = kept.get(box) || kept.set(box, new Map()).get(box), k = JSON.stringify(key); if (!m.has(k)) m.set(k, make()); return m.get(k); };
+function put(box, nodes) {
+  const want = new Set(nodes), m = kept.get(box);
+  for (const c of [...box.childNodes]) if (!want.has(c)) c.remove();
+  nodes.forEach((n, i) => { if (box.childNodes[i] !== n) box.insertBefore(n, box.childNodes[i] || null); });
+  if (m) for (const [k, n] of m) if (!want.has(n)) m.delete(k);
+}
 
 const matches = a => { const q = norm($('q').value.trim()); return !q || norm(a.name + ' ' + (a.desc || '')).includes(q); };
 // Cột trái thu gọn: hai chữ đầu của tên thay cho cả tên
 const short = name => { const w = name.trim().split(/\s+/); return (w[1] ? w[0][0] + w[1][0] : name.slice(0, 2)).toUpperCase(); };
+const initials = name => { const w = name.trim().split(/\s+/); return (w[0][0] + (w.length > 1 ? w.at(-1)[0] : '')).toUpperCase(); };
 const sideItem = (a, b = el('button')) => {
   Object.assign(b, { onclick: () => act('open', a.id), className: S.active === a.id ? 'on' : '', title: S.small ? a.name + (S.status[a.id] === 'down' ? ' · ' + STATUS.down : '') : a.desc || a.name });
   b.setAttribute('aria-label', a.name);
@@ -59,8 +72,8 @@ function card(a) {
     ...(S.admin && a.repo ? [btn('Xem mã nguồn', 'code', a.id)] : []),
     ...(S.admin ? [el('button', { textContent: 'Sửa thông tin', onclick: () => edit(a) }), btn('Ẩn', 'hide', a.id), el('button', { textContent: 'Bỏ khỏi Hub', onclick: () => removeApp(a) })] : [])));
   return el('article', { className: 'card' },
+    el('div', { className: 'ct' }, el('i', { className: 'tile', ariaHidden: 'true', textContent: short(a.name) }), el('div', { className: 'st ' + st }, el('i', { className: 'dot ' + st }), STATUS[st])),
     el('div', {}, el('h2', { textContent: a.name }), el('p', { textContent: a.desc || a.url })),
-    el('div', { className: 'st ' + st }, el('i', { className: 'dot ' + st }), STATUS[st]),
     el('div', { className: 'row' }, btn('Mở', 'open', a.id, 'primary'), menu));
 }
 function syncText() {
@@ -73,9 +86,9 @@ function render() {
   $('fold').title = (S.small ? 'Mở rộng' : 'Thu gọn') + ' cột trái (Ctrl+B)'; $('fold').setAttribute('aria-label', $('fold').title); $('fold').setAttribute('aria-expanded', !S.small);
   const shown = S.apps.filter(a => !a.hidden), hit = shown.filter(matches);
   const pinned = hit.filter(a => a.pinned), rest = hit.filter(a => !a.pinned);
-  $('list').replaceChildren(
-    ...(pinned.length ? [el('h3', { textContent: 'Đã ghim' }), ...pinned.map(a => sideItem(a)), ...(rest.length ? [el('h3', { textContent: 'Khác' })] : [])] : []),
-    ...rest.map(a => sideItem(a)), ...(hit.length ? [] : [el('h3', { textContent: S.gate || !shown.length ? '' : 'Không tìm thấy ứng dụng' })]));
+  const list = $('list'), head = t => keep(list, ['h3', t], () => el('h3', { textContent: t })), item = a => sideItem(a, keep(list, a.id, () => el('button')));
+  put(list, [...(pinned.length ? [head('Đã ghim'), ...pinned.map(item), ...(rest.length ? [head('Khác')] : [])] : []),
+    ...rest.map(item), ...(hit.length ? [] : [head(S.gate || !shown.length ? '' : 'Không tìm thấy ứng dụng')])]);
   sideItem({ id: 'about', name: 'About' }, $('about'));
   $('ver').textContent = (S.small ? '' : 'Phiên bản ') + S.version;
   $('upd').hidden = !S.update && !S.downloading; $('upd').disabled = !S.update;
@@ -91,8 +104,8 @@ function render() {
   const u = S.sync.user;
   $('me').hidden = !S.sync.on || !u || S.gate; if ($('me').hidden) meMenu(false);
   if (u) {
-    const role = u.owner ? 'Toàn quyền' : ROLE[u.role], w = u.name.trim().split(/\s+/);
-    $('ava').querySelector('i').textContent = (w[0][0] + (w.length > 1 ? w.at(-1)[0] : '')).toUpperCase();
+    const role = u.owner ? 'Toàn quyền' : ROLE[u.role];
+    $('ava').querySelector('i').textContent = initials(u.name);
     $('ava').querySelector('strong').textContent = u.name; $('ava').querySelector('small').textContent = role;
     $('ava').title = u.name + ' · ' + role; $('ava').setAttribute('aria-label', 'Tài khoản: ' + $('ava').title);
     $('spw').hidden = u.owner; // mật khẩu của chủ Hub đổi trên Vercel
@@ -100,13 +113,17 @@ function render() {
   if ($('udlg').open && !S.admin) $('udlg').close();
 
   const name = id => S.tabs.find(t => t.id === id)?.name || '';
-  $('tabs').replaceChildren(...S.tabs.map(t => {
-    const b = el('button', { onclick: () => act('open', t.id), title: name(t.id) }, el('span', { textContent: name(t.id) }));
-    b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', t.id === S.active);
-    const x = btn('×', 'close', t.id, 'x'); x.setAttribute('aria-label', 'Đóng ' + name(t.id));
-    return el('div', { className: 'tab' + (t.id === S.active ? ' on' : ''), onauxclick: e => e.button === 1 && act('close', t.id) }, b, x);
+  put($('tabs'), S.tabs.map(t => {
+    const tab = keep($('tabs'), [t.id, t.name], () => {
+      const b = el('button', { onclick: () => act('open', t.id), title: t.name }, el('span', { textContent: t.name }));
+      b.setAttribute('role', 'tab');
+      const x = btn('×', 'close', t.id, 'x'); x.setAttribute('aria-label', 'Đóng ' + t.name);
+      return el('div', { onauxclick: e => e.button === 1 && act('close', t.id) }, b, x);
+    });
+    tab.className = 'tab' + (t.id === S.active ? ' on' : ''); tab.firstChild.setAttribute('aria-selected', t.id === S.active);
+    return tab;
   }));
-  $('tools').replaceChildren(...(S.active ? [btn('Tải lại', 'reload', S.active), btn('Mở bằng trình duyệt', 'browser', S.active)] : []));
+  put($('tools'), S.active ? [['Tải lại', 'reload'], ['Mở bằng trình duyệt', 'browser']].map(([text, name]) => keep($('tools'), [name, S.active], () => btn(text, name, S.active))) : []);
 
   const tab = S.tabs.find(t => t.id === S.active);
   $('home').hidden = S.gate || !!tab; $('fail').hidden = tab?.state !== 'error'; $('load').hidden = !tab || tab.state === 'error';
@@ -115,7 +132,7 @@ function render() {
   const down = shown.filter(a => S.status[a.id] === 'down').length, busy = shown.some(a => (S.status[a.id] || 'checking') === 'checking');
   $('sum').textContent = !shown.length ? (S.admin ? 'Chưa có ứng dụng nào' : 'Bạn chưa được giao ứng dụng nào. Hãy liên hệ quản trị viên.') : busy ? 'Đang kiểm tra…' : down ? `${down}/${shown.length} ứng dụng không truy cập được` : `Cả ${shown.length} ứng dụng đang hoạt động`;
   $('sum').className = !busy && down ? 'bad' : '';
-  if (!$('cards').querySelector('details[open]')) $('cards').replaceChildren(...[...pinned, ...rest].map(card));
+  if (!$('cards').querySelector('details[open]')) put($('cards'), [...pinned, ...rest].map(a => keep($('cards'), [a, S.status[a.id], S.admin], () => card(a))));
   const hid = S.apps.filter(a => a.hidden);
   $('hid').hidden = !hid.length; $('hid').querySelector('summary').textContent = `Đang ẩn (${hid.length})`;
   $('hid').querySelector('div').replaceChildren(...hid.map(a => btn('Hiện lại ' + a.name, 'hide', a.id)));
@@ -128,6 +145,8 @@ function edit(a) {
   editing = a?.id || null;
   $('dh').textContent = a ? 'Sửa thông tin' : 'Thêm ứng dụng';
   for (const k of ['name', 'url', 'desc', 'repo']) $('form').elements[k].value = a?.[k] || '';
+  const fixed = !!S.sync.links?.homes?.[editing]; // ứng dụng nối đăng nhập: máy chủ của Hub giữ địa chỉ
+  $('form').elements.url.readOnly = fixed; $('urlnote').hidden = !fixed;
   $('dlg').showModal();
 }
 $('add').onclick = () => edit(null);
@@ -146,7 +165,7 @@ function account(view) { // view: 'login' | 'pass'
   $('sform').hidden = view !== 'login'; $('pform').hidden = view !== 'pass';
   $('sform').reset(); $('pform').reset();
   $('sh').textContent = view === 'login' ? 'Đăng nhập' : 'Đổi mật khẩu';
-  $('sinfo').textContent = view === 'login' ? 'Dùng tài khoản do Quản trị viên cấp.' : 'Các máy khác đang dùng tài khoản này sẽ phải đăng nhập lại.';
+  $('sinfo').textContent = view === 'login' ? 'Dùng tài khoản do Quản trị viên cấp.' : 'Các máy khác và các ứng dụng đang mở bằng tài khoản này sẽ phải đăng nhập lại.';
   if (!$('sdlg').open) $('sdlg').showModal();
 }
 // Menu của nút avatar, nằm gọn trong cột trái vì trang ứng dụng luôn đè lên phần giữa cửa sổ
@@ -201,7 +220,7 @@ function showPassword(u) {
     const r = await act('userPassword', u.username);
     b.disabled = false;
     if (!r || r.error) return fail('Chưa xem được mật khẩu', r?.error || 'offline');
-    b.closest('.urow').firstChild.append(el('code', { textContent: r.password || 'Chưa xem được. Bấm Sửa để đặt lại mật khẩu.' }));
+    b.closest('.urow').querySelector('.who').append(el('code', { textContent: r.password || 'Chưa xem được. Bấm Sửa để đặt lại mật khẩu.' }));
     b.textContent = 'Giấu mật khẩu';
   };
   return b;
@@ -214,9 +233,10 @@ async function openUsers() {
   users = r.users;
   $('ulist').replaceChildren(...users.map(u => {
     const n = u.apps.filter(id => S.apps.some(a => a.id === id)).length;
-    return el('div', { className: 'urow' }, el('div', {}, el('b', { textContent: u.name }),
-      el('span', { textContent: `${u.username} · ${u.role === 'user' ? n + ' ứng dụng' : ROLE[u.role]}${u.active ? '' : ' · Đang khóa'}` })), 
-      el('div', { className: 'row' }, ...(u.role === 'user' ? [showPassword(u)] : []), ...(canEdit(u) ? [el('button', { textContent: 'Sửa', onclick: () => editUser(u) })] : [])));
+    return el('div', { className: 'urow' }, el('i', { ariaHidden: 'true', textContent: initials(u.name) }),
+      el('div', { className: 'who' }, el('b', { textContent: u.name }), el('span', { textContent: u.username + (u.role === 'user' ? ` · ${n} ứng dụng` : '') })),
+      el('div', { className: 'row' }, ...(u.active ? [] : [el('span', { className: 'badge off', textContent: 'Đang khóa' })]), ...(u.role === 'user' ? [] : [el('span', { className: 'badge top', textContent: ROLE[u.role] })]),
+        ...(u.role === 'user' ? [showPassword(u)] : []), ...(canEdit(u) ? [el('button', { textContent: 'Sửa', onclick: () => editUser(u) })] : [])));
   }), ...(users.length ? [] : [el('p', { className: 'muted', textContent: 'Chưa có tài khoản nào. Thêm người dùng rồi gửi họ tên đăng nhập và mật khẩu.' })]));
 }
 function editUser(u) {

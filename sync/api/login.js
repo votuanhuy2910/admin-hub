@@ -1,5 +1,5 @@
 //   POST   { username, password }  đăng nhập -> { token, user }
-//   PUT    { password, next }      quản trị tự đổi mật khẩu; các máy khác phải đăng nhập lại
+//   PUT    { password, next }      quản trị tự đổi mật khẩu; các máy khác và các ứng dụng nối với Hub phải đăng nhập lại
 //   DELETE                         đăng xuất
 import { sql, api, whoami, publicUser, hashPassword, verifyLogin, goodPassword, newSession, isAdmin, Fail } from '../lib/hub.js';
 
@@ -18,6 +18,7 @@ export default api({
     await verifyLogin(me.username, password);
     await sql`UPDATE admin_hub_users SET pass = ${await hashPassword(next)} WHERE username = ${me.username}`;
     await sql`DELETE FROM admin_hub_sessions WHERE username = ${me.username} AND token <> ${me.token}`;
+    await sql`DELETE FROM admin_hub_tickets WHERE username = ${me.username}`;
     return { ok: true };
   },
   DELETE: async req => {

@@ -6,6 +6,7 @@
 <title>UEH Admin Hub</title>
 <link rel="stylesheet" href="shell.css">
 <link rel="stylesheet" href="welcome.css">
+<link rel="stylesheet" href="motion.css">
 </head>
 <body>
 <div id="splash"><div class="splash-content">
@@ -75,7 +76,7 @@
 <dialog id="dlg" aria-labelledby="dh"><form id="form">
   <h2 id="dh"></h2>
   <label>Tên<input name="name" required maxlength="80"></label>
-  <label>Địa chỉ web<input name="url" required placeholder="https://…"></label>
+  <label>Địa chỉ web<input name="url" required placeholder="https://…"><small class="muted" id="urlnote" hidden>Ứng dụng này dùng đăng nhập chung nên địa chỉ được giữ cố định.</small></label>
   <label>Mô tả (không bắt buộc)<input name="desc" maxlength="200"></label>
   <label>Link GitHub (không bắt buộc)<input name="repo" placeholder="https://github.com/…"></label>
   <div class="row end"><button type="button" id="cancel">Hủy</button><button class="primary">Lưu</button></div>
@@ -108,7 +109,7 @@
   <div class="row end" id="ubar"><button class="shut">Đóng</button><button class="primary" id="uadd">Thêm người dùng</button></div>
 </dialog>
 <dialog id="ndlg" role="alertdialog" aria-labelledby="nh" aria-describedby="nt">
-  <span id="nicon" aria-hidden="true"></span><h2 id="nh"></h2><p id="nt"></p>
+  <span id="nicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.7 4.7L19 7.5"/></svg></span><h2 id="nh"></h2><p id="nt"></p>
   <div class="row" id="nbar"><button id="nno"></button><button class="primary" id="nok"></button></div>
 </dialog>
 <script src="welcome.js"></script>
