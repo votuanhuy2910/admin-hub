@@ -59,3 +59,21 @@ test('trang không mở được thì báo và thử lại được; mở lại 
   assert.equal(await x.w.locator('.card h2').first().textContent(), 'Thử'); assert.equal(await x.w.locator('.card').count(), 6);
   await act(x, 'hide', 'quy-trinh'); await state(x, () => document.querySelectorAll('.card').length === 7);
 });
+
+test('nền sáng ban ngày, nền tối ban đêm; ứng dụng đang mở đổi theo mà không tải lại', async () => {
+  await openCard(x, 'Thử'); await title(x, 'trang thu'); await inPage(x, 'window.giu = 1');
+  const ask = code => x.app.evaluate(({ BrowserWindow }, code) => BrowserWindow.getAllWindows()[0].contentView.children[0].webContents.executeJavaScript(code), code);
+  const at = async (h, m = 0) => {
+    await x.app.evaluate(({ BrowserWindow }, [h, m]) => {
+      globalThis.gio ??= Date.prototype.getHours; Date.prototype.getHours = () => h; Date.prototype.getMinutes = () => m;
+      BrowserWindow.getAllWindows()[0].emit('focus');
+    }, [h, m]);
+    await x.w.waitForTimeout(300);
+    const hub = await x.w.evaluate(() => getComputedStyle(document.body).backgroundColor === 'rgb(15, 21, 22)' ? 'tối' : 'sáng');
+    return [hub, await ask('matchMedia("(prefers-color-scheme: dark)").matches ? "tối" : "sáng"')];
+  };
+  for (const [h, m, want] of [[5, 59, 'tối'], [6, 0, 'sáng'], [12, 0, 'sáng'], [17, 59, 'sáng'], [18, 0, 'tối'], [0, 0, 'tối']]) assert.deepEqual(await at(h, m), [want, want], h + ':' + m);
+  await shot(x, 'dem');
+  assert.equal(await ask('window.giu'), 1);
+  await x.app.evaluate(() => { Date.prototype.getHours = globalThis.gio; });
+});

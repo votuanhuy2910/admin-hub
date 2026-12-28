@@ -5,6 +5,9 @@ Phần mềm Windows mở và quản lý các ứng dụng nhỏ trong một c�
 ## Cài đặt
 Tải `UEH-Admin-Hub-Setup-<phiên bản>.exe` ở mục **Releases** rồi chạy. Nếu Windows hiện cảnh báo "Unknown publisher", chọn **More info → Run anyway** (file chưa có chữ ký số).
 
+## Nền sáng, nền tối
+Hub dùng nền sáng từ 6:00 đến 18:00 và nền tối vào ban đêm, theo giờ của máy (`DAY` trong `src/main.js`). Ứng dụng có nền tối theo hệ thống cũng đổi theo khi mở trong Hub.
+
 ## Cập nhật
 Mỗi lần mở, Hub kiểm tra mục Releases, tự tải bản mới, rồi tự cài và mở lại nếu bạn chưa mở ứng dụng nào. Đang dùng dở thì Hub hiện nút **Cập nhật**, và tự cài khi bạn đóng Hub. Repo phải để công khai.
 

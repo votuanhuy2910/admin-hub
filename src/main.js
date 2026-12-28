@@ -1,5 +1,5 @@
 // Cửa sổ chính: phần khung (danh sách, tab) là shell.html; mỗi ứng dụng là một WebContentsView riêng.
-const { app, BrowserWindow, WebContentsView, Menu, dialog, ipcMain, net, safeStorage, session, shell } = require('electron');
+const { app, BrowserWindow, WebContentsView, Menu, dialog, ipcMain, nativeTheme, net, safeStorage, session, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const fs = require('fs');
 const path = require('path');
@@ -432,6 +432,16 @@ function buildMenu() {
 }
 
 /* ---------- khởi động ---------- */
+// Nền sáng ban ngày, nền tối ban đêm theo giờ của máy, không theo cài đặt của Windows. Các ứng dụng mở trong Hub có nền tối
+// theo hệ thống (prefers-color-scheme) cũng đổi theo.
+const DAY = [6, 18]; // sáng từ 6:00 đến trước 18:00
+function daylight() {
+  const h = new Date().getHours(), theme = h >= DAY[0] && h < DAY[1] ? 'light' : 'dark';
+  if (nativeTheme.themeSource === theme) return;
+  nativeTheme.themeSource = theme;
+  win?.setBackgroundColor(theme === 'dark' ? '#0f1516' : '#fafbfb');
+}
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
@@ -439,10 +449,11 @@ else {
     app.setAppUserModelId('vn.edu.ueh.adminhub');
     config = loadConfig();
     limit(session.defaultSession);
+    daylight();
     const b = config.bounds || {};
     win = new BrowserWindow({
       width: b.width || 1360, height: b.height || 860, minWidth: 900, minHeight: 560,
-      title: 'UEH Admin Hub', icon: path.join(__dirname, 'icon.png'), backgroundColor: '#fafbfb', show: false,
+      title: 'UEH Admin Hub', icon: path.join(__dirname, 'icon.png'), backgroundColor: nativeTheme.themeSource === 'dark' ? '#0f1516' : '#fafbfb', show: false,
       webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true },
     });
     buildMenu();
@@ -452,7 +463,7 @@ else {
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', e => e.preventDefault());
     win.on('resize', layout);
-    win.on('focus', () => { if (Date.now() - syncAt > 60000) sync(); });
+    win.on('focus', () => { daylight(); if (Date.now() - syncAt > 60000) sync(); });
     win.on('close', e => {
       config.bounds = win.getNormalBounds(); config.maximized = win.isMaximized(); saveConfig();
       if (installing || (!views.size && !syncJob)) return;
@@ -462,6 +473,7 @@ else {
     win.loadFile(path.join(__dirname, 'shell.html'));
     watchUpdates();
     checkAll(); sync();
+    setInterval(daylight, 30 * 1000); // hỏi giờ đều đặn thay vì hẹn giờ, để máy ngủ dậy hoặc chỉnh giờ vẫn đúng
     setInterval(() => { checkAll(); sync(); }, 10 * 60 * 1000);
   });
   app.on('window-all-closed', () => app.quit());

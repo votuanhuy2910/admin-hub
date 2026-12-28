@@ -42,7 +42,7 @@ const open = new Set();
 // seed: danh sách có sẵn trên máy đã dùng Hub từ trước khi có đăng nhập
 export async function launch(name, { seed, sync = 'http://127.0.0.1:1' } = {}) {
   if (seed && !fs.existsSync(file(name))) { fs.mkdirSync(path.dirname(file(name)), { recursive: true }); fs.writeFileSync(file(name), JSON.stringify({ apps: seed })); }
-  const app = await _electron.launch({ executablePath: exe || electron, args: [...(exe ? [] : [root]), '--user-data-dir=' + path.dirname(file(name))], env: { ...process.env, HUB_SYNC_URL: sync } });
+  const app = await _electron.launch({ executablePath: exe || electron, args: [...(exe ? [] : [root]), '--user-data-dir=' + path.dirname(file(name))], colorScheme: null, env: { ...process.env, HUB_SYNC_URL: sync } });
   const w = await app.firstWindow(), x = { app, w, errors: [] };
   open.add(x); app.on('close', () => open.delete(x));
   w.setDefaultTimeout(15000); w.on('pageerror', e => x.errors.push(e.message));
