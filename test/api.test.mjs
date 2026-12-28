@@ -144,3 +144,52 @@ test('đổi APP_PASSWORD: giấy phép của chủ Hub mất hiệu lực, củ
   await redeploy({ setup: false });
   assert.deepEqual(await call('apps', 'GET', owner()), { status: 503, error: 'setup', missing: ['DATABASE_URL', 'APP_PASSWORD'] });
 });
+
+test('sửa người dùng từ Knowledge Chat: bằng giấy phép quản trị hoặc khóa chung, chỉ với tài khoản người dùng', async () => {
+  await redeploy();
+  const app = 'knowledge-chat', key = 'k'.repeat(40), edit = o => call('app-users', 'POST', {}, { app, ...o });
+  for (const [username, role, apps] of [['binh', 'user', [app]], ['chi', 'user', []], ['ql', 'admin', []]]) {
+    assert.equal((await save('POST', { username, name: username, role, apps, password: 'matkhau-' + username })).status, 200);
+  }
+  const g = {}, id = {};
+  for (const n of ['binh', 'ql']) {
+    const r = await verify({ app, username: n, password: 'matkhau-' + n });
+    g[n] = r.grant; id[n] = r.user.id;
+  }
+  const [{ born }] = await sql(`SELECT extract(epoch FROM created)::bigint::text AS born FROM admin_hub_users WHERE username = 'chi'`);
+  id.chi = 'chi-' + born;
+
+  // không có quyền
+  assert.equal((await edit({ id: id.binh, name: 'X' })).error, 'nokey');
+  assert.equal((await edit({ id: id.binh, name: 'X', grant: 'sai' })).error, 'ticket');
+  assert.equal((await edit({ id: id.binh, name: 'X', grant: g.binh })).error, 'forbidden');
+  assert.equal((await edit({ app: 'quy-trinh', id: id.binh, name: 'X', grant: g.ql })).error, 'ticket');
+
+  // quản trị của Hub
+  assert.deepEqual(await edit({ id: id.binh, name: ' Bình Mới ', grant: g.ql }), { status: 200, username: 'binh', name: 'Bình Mới' });
+  assert.equal((await verify({ app, grant: g.binh })).user.name, 'Bình Mới');
+  assert.equal((await edit({ id: id.binh, password: 'ngan', grant: g.ql })).error, 'weak');
+  assert.equal((await edit({ id: id.binh, name: '  ', grant: g.ql })).error, 'data');
+  assert.equal((await edit({ id: id.binh, grant: g.ql })).error, 'data');
+  assert.equal((await edit({ id: 'binh-1', name: 'X', grant: g.ql })).error, 'gone');
+  assert.equal((await edit({ id: id.ql, name: 'X', grant: g.ql })).error, 'rank');
+  assert.equal((await edit({ id: id.chi, name: 'X', grant: g.ql })).error, 'unassigned');
+
+  // quản trị của website, qua khóa chung
+  process.env.HUB_ADMIN_KEY = 'ngan';
+  assert.equal((await edit({ id: id.binh, name: 'X', key: 'ngan' })).error, 'nokey');
+  process.env.HUB_ADMIN_KEY = key;
+  try {
+    assert.equal((await edit({ id: id.binh, name: 'X' })).error, 'key');
+    assert.equal((await edit({ id: id.binh, name: 'X', key: key + '1' })).error, 'key');
+    assert.equal((await edit({ app: 'quy-trinh', id: id.binh, name: 'X', key })).error, 'forbidden');
+    assert.equal((await edit({ id: id.ql, password: 'chiem-quyen', key })).error, 'rank');
+    const session = bearer((await login('binh', 'matkhau-binh')).token);
+    assert.equal((await edit({ id: id.binh, password: 'matkhau-moi', key })).status, 200);
+    assert.equal((await call('apps', 'GET', session)).error, 'session');
+    assert.equal((await verify({ app, grant: g.binh })).error, 'ticket');
+    assert.equal((await login('binh', 'matkhau-binh')).error, 'login');
+    assert.equal((await login('binh', 'matkhau-moi')).status, 200);
+    assert.equal((await call('users?password=binh', 'GET', owner())).password, 'matkhau-moi');
+  } finally { delete process.env.HUB_ADMIN_KEY; }
+});

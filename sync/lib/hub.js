@@ -1,5 +1,6 @@
 // Phần dùng chung của các API: kết nối Neon, tạo bảng, mật khẩu, nhận diện người gọi.
-// Biến môi trường: DATABASE_URL (Vercel tự thêm khi nối Neon), APP_PASSWORD (bắt buộc, là chìa khóa của chủ Hub).
+// Biến môi trường: DATABASE_URL (Vercel tự thêm khi nối Neon), APP_PASSWORD (bắt buộc, là chìa khóa của chủ Hub),
+// HUB_ADMIN_KEY (không bắt buộc, xem checkKey).
 import { neon } from '@neondatabase/serverless';
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -124,6 +125,15 @@ export async function redeem(kind, token, app) {
     ? await sql`DELETE FROM admin_hub_tickets WHERE token = ${h} AND kind = 'ticket' AND app = ${app} AND expires > now() RETURNING username, mark`
     : await sql`SELECT username, mark FROM admin_hub_tickets WHERE token = ${h} AND kind = 'grant' AND app = ${app} AND expires > now()`;
   return r && (r.username || r.mark === await ownerMark()) ? r.username : null;
+}
+
+// Khóa chung để máy chủ Knowledge Chat sửa người dùng thay cho quản trị viên không có tài khoản Hub (xem api/app-users.js).
+// Chưa đặt hoặc ngắn dưới 32 ký tự thì coi như tắt.
+export function checkKey(app, given) {
+  const want = (process.env.HUB_ADMIN_KEY || '').trim();
+  if (app !== 'knowledge-chat') throw new Fail(403, 'forbidden');
+  if (want.length < 32) throw new Fail(403, 'nokey');
+  if (typeof given !== 'string' || !timingSafeEqual(sha(given).digest(), sha(want).digest())) throw new Fail(403, 'key');
 }
 
 // Lỗi trả về cho Hub: { error: code }.

@@ -35,6 +35,8 @@ Nối thêm một ứng dụng:
 
 Vé đăng nhập chỉ được gửi tới địa chỉ trong `HOMES`, nên không sửa được địa chỉ của các ứng dụng này trong Hub. Đổi tên miền thì sửa ở `HOMES`.
 
+Quản trị viên của Knowledge Chat sửa được họ tên, mật khẩu của **Người dùng** Hub ngay trong Chat (`sync/api/app-users.js`); thay đổi lưu về Hub nên áp dụng cho mọi ứng dụng. Vai trò, quyền và tài khoản quản trị vẫn sửa ở Hub. Người mở Chat từ Hub thì xét quyền theo tài khoản Hub. Quản trị viên dùng tài khoản riêng của website Chat thì cần khóa chung: đặt biến `HUB_ADMIN_KEY` **giống nhau** ở hai dự án Vercel (máy chủ Hub và Knowledge Chat), từ 32 ký tự, rồi Redeploy cả hai. Xóa biến này là tắt.
+
 Quản trị đổi mật khẩu của mình, hoặc đổi `APP_PASSWORD`, thì các ứng dụng đang mở bằng tài khoản đó phải mở lại từ Hub. Từ một mạng, thử sai `APP_PASSWORD` 10 lần thì bị khóa thử 5 phút.
 
 Mỗi tài khoản có kho đăng nhập web riêng trên máy. Khóa, xóa tài khoản hoặc đổi quyền có hiệu lực ở lần đồng bộ kế tiếp, tối đa 10 phút. Không đưa `APP_PASSWORD` cho người dùng.
